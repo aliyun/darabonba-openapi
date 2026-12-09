@@ -3793,6 +3793,12 @@ namespace AlibabaCloud.OpenApiClient
             throw Darabonba.Core.ThrowException(_retryPolicyContext);
         }
 
+        public Dictionary<string, object> CallApi(Params params_, OpenApiRequest request, AlibabaCloud.TeaUtil.Models.RuntimeOptions runtime)
+        {
+            Darabonba.Models.RuntimeOptions options = runtime;
+            return CallApi(params_, request, options);
+        }
+
         public Dictionary<string, object> CallApi(Params params_, OpenApiRequest request, Darabonba.Models.RuntimeOptions runtime)
         {
             if (params_.IsNull())
@@ -3826,6 +3832,12 @@ namespace AlibabaCloud.OpenApiClient
             {
                 return Execute(params_, request, runtime);
             }
+        }
+
+        public Task<Dictionary<string, object>> CallApiAsync(Params params_, OpenApiRequest request, AlibabaCloud.TeaUtil.Models.RuntimeOptions runtime)
+        {
+            Darabonba.Models.RuntimeOptions options = runtime;
+            return CallApiAsync(params_, request, options);
         }
 
         public async Task<Dictionary<string, object>> CallApiAsync(Params params_, OpenApiRequest request, Darabonba.Models.RuntimeOptions runtime)

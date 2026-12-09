@@ -4,11 +4,13 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using AlibabaCloud.OpenApiClient.Exceptions;
 using AlibabaCloud.OpenApiClient.Models;
 using Darabonba.Models;
 using OpenApiClientUnitTests.Mock;
 using Xunit;
+using TeaRuntimeOptions = AlibabaCloud.TeaUtil.Models.RuntimeOptions;
 
 namespace OpenApiClientUnitTests
 {
@@ -17,6 +19,35 @@ namespace OpenApiClientUnitTests
         private const string RequestId = "A45EE076-334D-5012-9746-A8F828D20FD4";
         private const string InvalidCredentialsMessage =
             "Please set up the credentials correctly. If you are setting them through environment variables, please ensure that ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET are set correctly. See https://help.aliyun.com/zh/sdk/developer-reference/configure-the-alibaba-cloud-accesskey-environment-variable-on-linux-macos-and-windows-systems for more details.";
+
+        [Fact]
+        public async Task LegacyCallApiOverloadsForwardRuntimeHeaders()
+        {
+            using (var server = new MockHttpServer())
+            {
+                var config = new Config { Protocol = "HTTP", Endpoint = server.Endpoint };
+                var client = new AlibabaCloud.OpenApiClient.Client(config);
+                Func<Params, OpenApiRequest, TeaRuntimeOptions, Dictionary<string, object>> call = client.CallApi;
+                Func<Params, OpenApiRequest, TeaRuntimeOptions, Task<Dictionary<string, object>>> callAsync = client.CallApiAsync;
+                var runtime = new TeaRuntimeOptions
+                {
+                    ExtendsParameters = new AlibabaCloud.TeaUtil.Models.ExtendsParameters
+                    {
+                        Headers = new Dictionary<string, string> { { "x-legacy-runtime", "forwarded" } }
+                    }
+                };
+                var parameters = new Params
+                {
+                    Action = "TestAPI", Version = "2022-06-01", Pathname = "/", Method = "GET",
+                    Protocol = "HTTP", AuthType = "Anonymous", Style = "RPC", BodyType = "json"
+                };
+                var request = new OpenApiRequest();
+                var syncResult = call(parameters, request, runtime);
+                var asyncResult = await callAsync(parameters, request, runtime);
+                Assert.Equal("forwarded", TestFixtures.GetHeader(TestFixtures.GetHeaders(syncResult), "x-legacy-runtime"));
+                Assert.Equal("forwarded", TestFixtures.GetHeader(TestFixtures.GetHeaders(asyncResult), "x-legacy-runtime"));
+            }
+        }
 
         [Fact]
         public void TestCallApiForRPCWithV2Sign_AK_Form()
