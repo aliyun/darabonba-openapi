@@ -10,6 +10,7 @@ from alibabacloud_credentials import models as credential_models
 from alibabacloud_credentials.client import Client as CredentialClient
 from alibabacloud_gateway_spi import models as spi_models
 from alibabacloud_gateway_spi.client import Client as SPIClient
+from alibabacloud_tea_openapi.internal.useragent import Client as _UserAgent
 from alibabacloud_tea_openapi import exceptions as main_exceptions
 from alibabacloud_tea_openapi import models as main_models
 from alibabacloud_tea_openapi import utils_models as open_api_util_models
@@ -48,6 +49,7 @@ class Client:
     _protocol: str = None
     _method: str = None
     _user_agent: str = None
+    _disable_sdk_user_agent_insights: bool = None
     _endpoint_rule: str = None
     _endpoint_map: Dict[str, str] = None
     _suffix: str = None
@@ -114,6 +116,7 @@ class Client:
             self._user_agent = os.environ.get('ALIBABA_CLOUD_USER_AGENT')
         else:
             self._user_agent = config.user_agent
+        self._disable_sdk_user_agent_insights = config.disable_sdk_user_agent_insights
 
         self._endpoint = config.endpoint
         self._endpoint_type = config.endpoint_type
@@ -237,14 +240,12 @@ class Client:
                         'host': self._endpoint_for_request(request),
                         'x-acs-version': version,
                         'x-acs-action': action,
-                        'user-agent': Utils.get_user_agent(self._user_agent),
                     }, global_headers, extends_headers, request.headers)
                 else:
                     _request.headers = DaraCore.merge({
                         'host': self._endpoint_for_request(request),
                         'x-acs-version': version,
                         'x-acs-action': action,
-                        'user-agent': Utils.get_user_agent(self._user_agent),
                     }, global_headers, extends_headers, request.headers, headers)
 
                 Utils.apply_retry_headers(_request.headers, _retry_attempts, _backoff_time)
@@ -254,6 +255,8 @@ class Client:
                     tmp = Utils.query(m)
                     _request.body = DaraForm.to_form_string(tmp)
                     _request.headers["content-type"] = 'application/x-www-form-urlencoded'
+                ua_credential_model = None
+                credential_model = None
                 if auth_type != 'Anonymous':
                     if DaraCore.is_null(self._credential):
                         raise main_exceptions.ClientException(
@@ -264,6 +267,7 @@ class Client:
                     if not DaraCore.is_null(credential_model.provider_name):
                         _request.headers["x-acs-credentials-provider"] = credential_model.provider_name
                     credential_type = credential_model.type
+                    ua_credential_model = credential_model
                     if credential_type == 'bearer':
                         bearer_token = credential_model.bearer_token
                         _request.query["BearerToken"] = bearer_token
@@ -286,6 +290,7 @@ class Client:
                         signed_param = DaraCore.merge({}, _request.query, Utils.query(t))
                         _request.query["Signature"] = Utils.get_rpcsignature(signed_param, _request.method, access_key_secret)
 
+                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
                 _last_request = _request
                 _response = DaraCore.do_action(_request, _runtime)
                 _last_response = _response
@@ -457,14 +462,12 @@ class Client:
                         'host': self._endpoint_for_request(request),
                         'x-acs-version': version,
                         'x-acs-action': action,
-                        'user-agent': Utils.get_user_agent(self._user_agent),
                     }, global_headers, extends_headers, request.headers)
                 else:
                     _request.headers = DaraCore.merge({
                         'host': self._endpoint_for_request(request),
                         'x-acs-version': version,
                         'x-acs-action': action,
-                        'user-agent': Utils.get_user_agent(self._user_agent),
                     }, global_headers, extends_headers, request.headers, headers)
 
                 Utils.apply_retry_headers(_request.headers, _retry_attempts, _backoff_time)
@@ -474,6 +477,8 @@ class Client:
                     tmp = Utils.query(m)
                     _request.body = DaraForm.to_form_string(tmp)
                     _request.headers["content-type"] = 'application/x-www-form-urlencoded'
+                ua_credential_model = None
+                credential_model = None
                 if auth_type != 'Anonymous':
                     if DaraCore.is_null(self._credential):
                         raise main_exceptions.ClientException(
@@ -484,6 +489,7 @@ class Client:
                     if not DaraCore.is_null(credential_model.provider_name):
                         _request.headers["x-acs-credentials-provider"] = credential_model.provider_name
                     credential_type = credential_model.type
+                    ua_credential_model = credential_model
                     if credential_type == 'bearer':
                         bearer_token = credential_model.bearer_token
                         _request.query["BearerToken"] = bearer_token
@@ -506,6 +512,7 @@ class Client:
                         signed_param = DaraCore.merge({}, _request.query, Utils.query(t))
                         _request.query["Signature"] = Utils.get_rpcsignature(signed_param, _request.method, access_key_secret)
 
+                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
                 _last_request = _request
                 _response = await DaraCore.async_do_action(_request, _runtime)
                 _last_response = _response
@@ -688,7 +695,6 @@ class Client:
                     'x-acs-signature-version': '1.0',
                     'x-acs-version': version,
                     'x-acs-action': action,
-                    'user-agent': Utils.get_user_agent(self._user_agent),
                 }, global_headers, extends_headers, request.headers)
                 Utils.apply_retry_headers(_request.headers, _retry_attempts, _backoff_time)
                 if not DaraCore.is_null(request.body):
@@ -697,6 +703,8 @@ class Client:
                 _request.query = DaraCore.merge({}, global_queries, extends_queries)
                 if not DaraCore.is_null(request.query):
                     _request.query = DaraCore.merge({}, _request.query, request.query)
+                ua_credential_model = None
+                credential_model = None
                 if auth_type != 'Anonymous':
                     if DaraCore.is_null(self._credential):
                         raise main_exceptions.ClientException(
@@ -707,6 +715,7 @@ class Client:
                     if not DaraCore.is_null(credential_model.provider_name):
                         _request.headers["x-acs-credentials-provider"] = credential_model.provider_name
                     credential_type = credential_model.type
+                    ua_credential_model = credential_model
                     if credential_type == 'bearer':
                         bearer_token = credential_model.bearer_token
                         _request.headers["x-acs-bearer-token"] = bearer_token
@@ -724,6 +733,7 @@ class Client:
                         string_to_sign = Utils.get_string_to_sign(_request)
                         _request.headers["authorization"] = f'acs {access_key_id}:{Utils.get_roasignature(string_to_sign, access_key_secret)}'
 
+                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
                 _last_request = _request
                 _response = DaraCore.do_action(_request, _runtime)
                 _last_response = _response
@@ -896,7 +906,6 @@ class Client:
                     'x-acs-signature-version': '1.0',
                     'x-acs-version': version,
                     'x-acs-action': action,
-                    'user-agent': Utils.get_user_agent(self._user_agent),
                 }, global_headers, extends_headers, request.headers)
                 Utils.apply_retry_headers(_request.headers, _retry_attempts, _backoff_time)
                 if not DaraCore.is_null(request.body):
@@ -905,6 +914,8 @@ class Client:
                 _request.query = DaraCore.merge({}, global_queries, extends_queries)
                 if not DaraCore.is_null(request.query):
                     _request.query = DaraCore.merge({}, _request.query, request.query)
+                ua_credential_model = None
+                credential_model = None
                 if auth_type != 'Anonymous':
                     if DaraCore.is_null(self._credential):
                         raise main_exceptions.ClientException(
@@ -915,6 +926,7 @@ class Client:
                     if not DaraCore.is_null(credential_model.provider_name):
                         _request.headers["x-acs-credentials-provider"] = credential_model.provider_name
                     credential_type = credential_model.type
+                    ua_credential_model = credential_model
                     if credential_type == 'bearer':
                         bearer_token = credential_model.bearer_token
                         _request.headers["x-acs-bearer-token"] = bearer_token
@@ -932,6 +944,7 @@ class Client:
                         string_to_sign = Utils.get_string_to_sign(_request)
                         _request.headers["authorization"] = f'acs {access_key_id}:{Utils.get_roasignature(string_to_sign, access_key_secret)}'
 
+                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
                 _last_request = _request
                 _response = await DaraCore.async_do_action(_request, _runtime)
                 _last_response = _response
@@ -1119,7 +1132,6 @@ class Client:
                     'x-acs-signature-version': '1.0',
                     'x-acs-version': version,
                     'x-acs-action': action,
-                    'user-agent': Utils.get_user_agent(self._user_agent),
                 }, global_headers, extends_headers, request.headers)
                 Utils.apply_retry_headers(_request.headers, _retry_attempts, _backoff_time)
                 if not DaraCore.is_null(request.body):
@@ -1129,6 +1141,8 @@ class Client:
                 _request.query = DaraCore.merge({}, global_queries, extends_queries)
                 if not DaraCore.is_null(request.query):
                     _request.query = DaraCore.merge({}, _request.query, request.query)
+                ua_credential_model = None
+                credential_model = None
                 if auth_type != 'Anonymous':
                     if DaraCore.is_null(self._credential):
                         raise main_exceptions.ClientException(
@@ -1139,6 +1153,7 @@ class Client:
                     if not DaraCore.is_null(credential_model.provider_name):
                         _request.headers["x-acs-credentials-provider"] = credential_model.provider_name
                     credential_type = credential_model.type
+                    ua_credential_model = credential_model
                     if credential_type == 'bearer':
                         bearer_token = credential_model.bearer_token
                         _request.headers["x-acs-bearer-token"] = bearer_token
@@ -1156,6 +1171,7 @@ class Client:
                         string_to_sign = Utils.get_string_to_sign(_request)
                         _request.headers["authorization"] = f'acs {access_key_id}:{Utils.get_roasignature(string_to_sign, access_key_secret)}'
 
+                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
                 _last_request = _request
                 _response = DaraCore.do_action(_request, _runtime)
                 _last_response = _response
@@ -1327,7 +1343,6 @@ class Client:
                     'x-acs-signature-version': '1.0',
                     'x-acs-version': version,
                     'x-acs-action': action,
-                    'user-agent': Utils.get_user_agent(self._user_agent),
                 }, global_headers, extends_headers, request.headers)
                 Utils.apply_retry_headers(_request.headers, _retry_attempts, _backoff_time)
                 if not DaraCore.is_null(request.body):
@@ -1337,6 +1352,8 @@ class Client:
                 _request.query = DaraCore.merge({}, global_queries, extends_queries)
                 if not DaraCore.is_null(request.query):
                     _request.query = DaraCore.merge({}, _request.query, request.query)
+                ua_credential_model = None
+                credential_model = None
                 if auth_type != 'Anonymous':
                     if DaraCore.is_null(self._credential):
                         raise main_exceptions.ClientException(
@@ -1347,6 +1364,7 @@ class Client:
                     if not DaraCore.is_null(credential_model.provider_name):
                         _request.headers["x-acs-credentials-provider"] = credential_model.provider_name
                     credential_type = credential_model.type
+                    ua_credential_model = credential_model
                     if credential_type == 'bearer':
                         bearer_token = credential_model.bearer_token
                         _request.headers["x-acs-bearer-token"] = bearer_token
@@ -1364,6 +1382,7 @@ class Client:
                         string_to_sign = Utils.get_string_to_sign(_request)
                         _request.headers["authorization"] = f'acs {access_key_id}:{Utils.get_roasignature(string_to_sign, access_key_secret)}'
 
+                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
                 _last_request = _request
                 _response = await DaraCore.async_do_action(_request, _runtime)
                 _last_response = _response
@@ -1582,7 +1601,6 @@ class Client:
                     'host': self._endpoint_for_request(request),
                     'x-acs-version': params.version,
                     'x-acs-action': params.action,
-                    'user-agent': Utils.get_user_agent(self._user_agent),
                     'x-acs-date': Utils.get_timestamp(),
                     'x-acs-signature-nonce': Utils.get_nonce(),
                     'accept': 'application/json',
@@ -1619,6 +1637,7 @@ class Client:
 
 
                 _request.headers["x-acs-content-sha256"] = hashed_request_payload.hex()
+                ua_credential_model = None
                 if params.auth_type != 'Anonymous':
                     if DaraCore.is_null(self._credential):
                         raise main_exceptions.ClientException(
@@ -1629,6 +1648,7 @@ class Client:
                     if not DaraCore.is_null(credential_model.provider_name):
                         _request.headers["x-acs-credentials-provider"] = credential_model.provider_name
                     auth_type = credential_model.type
+                    ua_credential_model = credential_model
                     if auth_type == 'bearer':
                         bearer_token = credential_model.bearer_token
                         _request.headers["x-acs-bearer-token"] = bearer_token
@@ -1653,6 +1673,7 @@ class Client:
                     if params.style == 'RPC':
                         _request.query["Format"] = 'json'
 
+                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', params.auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
                 _last_request = _request
                 if is_websocket:
                     stream_handler = websocket_utils.StreamHandler(
@@ -1833,7 +1854,6 @@ class Client:
                     'host': self._endpoint_for_request(request),
                     'x-acs-version': params.version,
                     'x-acs-action': params.action,
-                    'user-agent': Utils.get_user_agent(self._user_agent),
                     'x-acs-date': Utils.get_timestamp(),
                     'x-acs-signature-nonce': Utils.get_nonce(),
                     'accept': 'application/json',
@@ -1870,6 +1890,7 @@ class Client:
 
 
                 _request.headers["x-acs-content-sha256"] = hashed_request_payload.hex()
+                ua_credential_model = None
                 if params.auth_type != 'Anonymous':
                     if DaraCore.is_null(self._credential):
                         raise main_exceptions.ClientException(
@@ -1880,6 +1901,7 @@ class Client:
                     if not DaraCore.is_null(credential_model.provider_name):
                         _request.headers["x-acs-credentials-provider"] = credential_model.provider_name
                     auth_type = credential_model.type
+                    ua_credential_model = credential_model
                     if auth_type == 'bearer':
                         bearer_token = credential_model.bearer_token
                         _request.headers["x-acs-bearer-token"] = bearer_token
@@ -1904,6 +1926,7 @@ class Client:
                     if params.style == 'RPC':
                         _request.query["Format"] = 'json'
 
+                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', params.auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
                 _last_request = _request
                 _response = await DaraCore.async_do_action(_request, _runtime)
                 _last_response = _response
@@ -2079,8 +2102,13 @@ class Client:
                         extends_headers = extends_parameters.headers
                     if not DaraCore.is_null(extends_parameters.queries):
                         extends_queries = extends_parameters.queries
+                ua_credential = _UserAgent.credential_snapshot(self._credential, params.auth_type)
+                merged_headers = DaraCore.merge({}, global_headers, extends_headers, request.headers, headers)
+                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(
+                    merged_headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', params.auth_type,
+                    _UserAgent.credential_snapshot_type(ua_credential), _UserAgent.credential_model_path(ua_credential))
                 request_context = spi_models.InterceptorContextRequest(
-                    headers = DaraCore.merge({}, global_headers, extends_headers, request.headers, headers),
+                    headers = merged_headers,
                     query = DaraCore.merge({}, global_queries, extends_queries, request.query),
                     body = request.body,
                     stream = request.stream,
@@ -2095,10 +2123,10 @@ class Client:
                     body_type = params.body_type,
                     req_body_type = params.req_body_type,
                     style = params.style,
-                    credential = self._credential,
+                    credential = ua_credential,
                     signature_version = self._signature_version,
                     signature_algorithm = self._signature_algorithm,
-                    user_agent = Utils.get_user_agent(self._user_agent)
+                    user_agent = merged_headers['user-agent']
                 )
                 configuration_context = spi_models.InterceptorContextConfiguration(
                     region_id = self._region_id,
@@ -2209,8 +2237,13 @@ class Client:
                         extends_headers = extends_parameters.headers
                     if not DaraCore.is_null(extends_parameters.queries):
                         extends_queries = extends_parameters.queries
+                ua_credential = await _UserAgent.credential_snapshot_async(self._credential, params.auth_type)
+                merged_headers = DaraCore.merge({}, global_headers, extends_headers, request.headers, headers)
+                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(
+                    merged_headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', params.auth_type,
+                    _UserAgent.credential_snapshot_type(ua_credential), _UserAgent.credential_model_path(ua_credential))
                 request_context = spi_models.InterceptorContextRequest(
-                    headers = DaraCore.merge({}, global_headers, extends_headers, request.headers, headers),
+                    headers = merged_headers,
                     query = DaraCore.merge({}, global_queries, extends_queries, request.query),
                     body = request.body,
                     stream = request.stream,
@@ -2225,10 +2258,10 @@ class Client:
                     body_type = params.body_type,
                     req_body_type = params.req_body_type,
                     style = params.style,
-                    credential = self._credential,
+                    credential = ua_credential,
                     signature_version = self._signature_version,
                     signature_algorithm = self._signature_algorithm,
-                    user_agent = Utils.get_user_agent(self._user_agent)
+                    user_agent = merged_headers['user-agent']
                 )
                 configuration_context = spi_models.InterceptorContextConfiguration(
                     region_id = self._region_id,
@@ -2345,7 +2378,6 @@ class Client:
                     'host': self._endpoint_for_request(request),
                     'x-acs-version': params.version,
                     'x-acs-action': params.action,
-                    'user-agent': Utils.get_user_agent(self._user_agent),
                     'x-acs-date': Utils.get_timestamp(),
                     'x-acs-signature-nonce': Utils.get_nonce(),
                     'accept': 'application/json',
@@ -2382,11 +2414,14 @@ class Client:
 
 
                 _request.headers["x-acs-content-sha256"] = hashed_request_payload.hex()
+                ua_credential_model = None
+                credential_model = None
                 if params.auth_type != 'Anonymous':
                     credential_model = self._credential.get_credential()
                     if not DaraCore.is_null(credential_model.provider_name):
                         _request.headers["x-acs-credentials-provider"] = credential_model.provider_name
                     auth_type = credential_model.type
+                    ua_credential_model = credential_model
                     if auth_type == 'bearer':
                         bearer_token = credential_model.bearer_token
                         _request.headers["x-acs-bearer-token"] = bearer_token
@@ -2402,6 +2437,7 @@ class Client:
                             _request.headers["x-acs-security-token"] = security_token
                         _request.headers["Authorization"] = Utils.get_authorization(_request, signature_algorithm, hashed_request_payload.hex(), access_key_id, access_key_secret)
 
+                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', params.auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
                 _last_request = _request
                 _response = DaraCore.do_sse_action(_request, _runtime)
                 _last_response = _response
@@ -2506,7 +2542,6 @@ class Client:
                     'host': self._endpoint_for_request(request),
                     'x-acs-version': params.version,
                     'x-acs-action': params.action,
-                    'user-agent': Utils.get_user_agent(self._user_agent),
                     'x-acs-date': Utils.get_timestamp(),
                     'x-acs-signature-nonce': Utils.get_nonce(),
                     'accept': 'application/json',
@@ -2543,11 +2578,14 @@ class Client:
 
 
                 _request.headers["x-acs-content-sha256"] = hashed_request_payload.hex()
+                ua_credential_model = None
+                credential_model = None
                 if params.auth_type != 'Anonymous':
                     credential_model = await self._credential.get_credential_async()
                     if not DaraCore.is_null(credential_model.provider_name):
                         _request.headers["x-acs-credentials-provider"] = credential_model.provider_name
                     auth_type = credential_model.type
+                    ua_credential_model = credential_model
                     if auth_type == 'bearer':
                         bearer_token = credential_model.bearer_token
                         _request.headers["x-acs-bearer-token"] = bearer_token
@@ -2563,6 +2601,7 @@ class Client:
                             _request.headers["x-acs-security-token"] = security_token
                         _request.headers["Authorization"] = Utils.get_authorization(_request, signature_algorithm, hashed_request_payload.hex(), access_key_id, access_key_secret)
 
+                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', params.auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
                 _last_request = _request
                 _response = await DaraCore.async_do_sse_action(_request, _runtime)
                 _last_response = _response
@@ -2677,10 +2716,11 @@ class Client:
                 _request.headers = {
                     'host': url_host,
                     'date': Utils.get_date_utcstring(),
-                    'user-agent': Utils.get_user_agent(self._user_agent),
+                    'user-agent': _UserAgent.get_user_agent_value(self._user_agent, self._disable_sdk_user_agent_insights),
                     'content-type': f'multipart/form-data; boundary={boundary}'
                 }
                 _request.body = DaraForm.to_file_form(form, boundary)
+                _UserAgent.apply_user_agent(_request.headers, _UserAgent.get_user_agent_value(self._user_agent, self._disable_sdk_user_agent_insights), self._user_agent, self._disable_sdk_user_agent_insights, 'n', self._credential)
                 _last_request = _request
                 _response = DaraCore.do_action(_request, _runtime)
                 _last_response = _response
@@ -2783,10 +2823,11 @@ class Client:
                 _request.headers = {
                     'host': url_host,
                     'date': Utils.get_date_utcstring(),
-                    'user-agent': Utils.get_user_agent(self._user_agent),
+                    'user-agent': _UserAgent.get_user_agent_value(self._user_agent, self._disable_sdk_user_agent_insights),
                     'content-type': f'multipart/form-data; boundary={boundary}'
                 }
                 _request.body = DaraForm.to_file_form(form, boundary)
+                _UserAgent.apply_user_agent(_request.headers, _UserAgent.get_user_agent_value(self._user_agent, self._disable_sdk_user_agent_insights), self._user_agent, self._disable_sdk_user_agent_insights, 'y', self._credential)
                 _last_request = _request
                 _response = await DaraCore.async_do_action(_request, _runtime)
                 _last_response = _response

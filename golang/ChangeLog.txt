@@ -1,3 +1,6 @@
+2026-12-15 Version: v2.2.7
+- Normalize outbound User-Agent fields across synchronous and asynchronous request entry points, reuse a single credential snapshot per request, and preserve caller-provided User-Agent content when SDK user-agent enrichment is disabled.
+
 2026-11-24 Version: v2.2.6
 - Allow any domain as endpointSuffix. Do not reject values other than aliyuncs.com or aliyuncs.alibaba.
 - Support OSS PrivateLink file upload.

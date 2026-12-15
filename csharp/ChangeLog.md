@@ -1,3 +1,8 @@
+### 2026-12-15 Version 0.2.4
+
+- Normalize outbound `User-Agent` fields across synchronous and asynchronous request entry points, reuse a single credential snapshot per request, and preserve caller-provided `User-Agent` content when SDK user-agent enrichment is disabled.
+- The assembly version stays `0.2.0.0`. The file version matches this package version.
+
 ### 2026-11-05 Version 0.2.3
 
 - Pass `endpointSuffix` from client config, then `ALIBABA_CLOUD_ENDPOINT_SUFFIX`, onto the request attribute map.

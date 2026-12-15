@@ -126,6 +126,7 @@ while (true) {
             "Connection: close\r\n" .
             "Content-Type: application/json\r\n" .
             "x-acs-request-id: A45EE076-334D-5012-9746-A8F828D20FD4\r\n" .
+            "user-agent: " . (isset($headerAssoc['user-agent']) ? $headerAssoc['user-agent'] : '') . "\r\n" .
             "http-method: $method\r\n" .
             "pathname: $path\r\n" .
             "raw-body: $body\r\n";

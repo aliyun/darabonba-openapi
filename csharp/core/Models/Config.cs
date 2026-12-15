@@ -172,6 +172,16 @@ namespace AlibabaCloud.OpenApiClient.Models
         public string UserAgent { get; set; }
 
         /// <summary>
+        /// <para>disable SDK-side User-Agent insights: skip the SDK default UA environment detection and acua/acuc generation, keeping the legacy User-Agent prefix and appending the configured UserAgent verbatim</para>
+        ///
+        /// <b>Example:</b>
+        /// <para>false</para>
+        /// </summary>
+        [NameInMap("disableSdkUserAgentInsights")]
+        [Validation(Required=false)]
+        public bool? DisableSdkUserAgentInsights { get; set; }
+
+        /// <summary>
         /// <para>suffix for endpoint</para>
         /// 
         /// <b>Example:</b>

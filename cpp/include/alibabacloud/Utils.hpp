@@ -5,13 +5,16 @@
 #include <alibabacloud/UtilsModel.hpp>
 #include <darabonba/Model.hpp>
 #include <map>
+#include <memory>
 #include <darabonba/http/Request.hpp>
 using namespace std;
 using json = nlohmann::json;
 namespace AlibabaCloud
 {
+namespace Gateway { class POP; }
 namespace OpenApi
 {
+class Client;
 namespace Utils
 {
   class Utils {
@@ -159,6 +162,120 @@ namespace Utils
 
       static string getUserAgent(const string &userAgent);
 
+    private:
+      friend class ::AlibabaCloud::OpenApi::Client;
+      friend class ::AlibabaCloud::Gateway::POP;
+      friend class UserAgentTestAccess;
+
+      static string getUserAgentValue(const string &userAgent, bool disableSdkUserAgentInsights = false,
+        const string &asyncCall = "u", const string &credentialType = "", const string &providerName = "",
+        const string &credentialPath = "");
+
+      // Rewrite the cp value inside an existing acua block with the credential
+      // path captured by the same snapshot that signs the request. A missing
+      // block (legacy/insights disabled) is returned unchanged.
+      static string applyUserAgentCredentialPath(const string &userAgent,
+          const string &credentialType, const string &credentialPath);
+      static void applyUserAgent(map<string, string> &headers, const string &clientUserAgentValue,
+        const string &configuredUserAgent, bool disableSdkUserAgentInsights,
+        const string &asyncCall, const string &credentialType = "",
+        const string &credentialPath = "");
+
+      // Escape caller text for the acuc block: only % ( ) and backslash are
+      // escaped, other printable ASCII stays literal, non-ASCII and control
+      // characters are percent-encoded per UTF-8 byte from the original text.
+      static string encodeUserAgentCaller(const string &value);
+
+      // Format official fields with ascending ASCII keys, escaping each value so
+      // letters, digits and ._~:/+@- stay literal and other bytes become %HH.
+      static string formatUserAgentFields(const map<string, string> &fields);
+
+      // Official insights fields this SDK can confirm on its own. `d` carries the
+      // real core version without a leading "v".
+      static map<string, string> officialUserAgentFields(const string &asyncCall = "u",
+        const string &credentialType = "", const string &providerName = "",
+        const string &credentialPath = "");
+
+      // cp field: comma separated acquisition chain. Provider names are never
+      // encoded; without a snapshot the value degrades to the actual auth type.
+      static string credentialPath(const string &typeName, const string &providerName);
+
+      // cp field preferring the path captured in the same credential snapshot
+      // used for signing. An empty snapshot degrades to the credential type,
+      // and anonymous requests never expose a credential path.
+      static string credentialPathWithSnapshot(const string &typeName, const string &providerName,
+        const string &snapshot);
+
+      // Reads the optional credential path reported with the signing snapshot.
+      // Overload detection lets this header compile against released credentials
+      // libraries that predate the accessor; absence returns an empty snapshot
+      // so cp degrades to the actual credential type.
+      template <typename T>
+      static auto credentialPathOf(const T &model, int) -> decltype(model.getCredentialPath(), string()) {
+        return model.getCredentialPath();
+      }
+
+      template <typename T>
+      static string credentialPathOf(const T &, long) {
+        return "";
+      }
+
+      // DSL snapshot contract: read type and path from the same acquisition model
+      // that produced the signing material. Overload detection keeps this header
+      // compiling for every shape the generators hand over: a concrete
+      // CredentialModel, a credential Client (whose model is acquired once and
+      // reused), or an untagged Json where the type is simply unknown.
+      template <typename T>
+      static auto credentialSnapshotTypeImpl(const T &model, int) -> decltype(model.getType(), string()) {
+        return model.getType();
+      }
+
+      template <typename T>
+      static auto credentialSnapshotTypeImpl(const std::shared_ptr<T> &client, long)
+          -> decltype(client->getCredential().getType(), string()) {
+        return client->getCredential().getType();
+      }
+
+      template <typename T>
+      static string credentialSnapshotTypeImpl(const T &, ...) {
+        return "";
+      }
+
+      template <typename T>
+      static string credentialSnapshotType(const T &model) {
+        return credentialSnapshotTypeImpl(model, 0);
+      }
+
+      template <typename T>
+      static auto credentialPathOf(const std::shared_ptr<T> &client, long)
+          -> decltype(client->getCredential().getCredentialPath(), string()) {
+        return client->getCredential().getCredentialPath();
+      }
+
+      template <typename T>
+      static string credentialModelPath(const T &model) {
+        return credentialPathOf(model, 0);
+      }
+
+      template <typename T>
+      static T credentialSnapshot(const T &credential, const string &authType) {
+        (void)authType;
+        return credential;
+      }
+
+      static void applyUserAgentForAuthTypeWithSnapshot(map<string, string> &headers,
+        const string &userAgent, bool disableSdkUserAgentInsights, const string &asyncCall,
+        const string &authType, const string &credentialType = "", const string &credentialPath = "");
+
+      static string getUserAgentValueWithSnapshot(const string &userAgent, bool disableSdkUserAgentInsights,
+        const string &asyncCall, const string &credentialType = "", const string &credentialPath = "");
+
+      // Resolve the credential type reported as cp for the request auth type. An
+      // anonymous request without authentication material reports "anonymous".
+      static string credentialTypeForAuthType(const map<string, string> &headers,
+        const string &authType, const string &credentialType);
+
+    public:
       /**
        * Get endpoint according to productId, regionId, endpointType, network and suffix
        * @return endpoint

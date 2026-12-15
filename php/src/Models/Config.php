@@ -84,6 +84,10 @@ class Config extends Model
    */
   public $userAgent;
   /**
+   * @var boolean
+   */
+  public $disableSdkUserAgentInsights;
+  /**
    * @var string
    */
   public $suffix;
@@ -173,6 +177,7 @@ class Config extends Model
     'maxIdleConns' => 'maxIdleConns',
     'network' => 'network',
     'userAgent' => 'userAgent',
+    'disableSdkUserAgentInsights' => 'disableSdkUserAgentInsights',
     'suffix' => 'suffix',
     'endpointSuffix' => 'endpointSuffix',
     'socks5Proxy' => 'socks5Proxy',
@@ -273,6 +278,10 @@ class Config extends Model
 
     if (null !== $this->userAgent) {
       $res['userAgent'] = $this->userAgent;
+    }
+
+    if (null !== $this->disableSdkUserAgentInsights) {
+      $res['disableSdkUserAgentInsights'] = $this->disableSdkUserAgentInsights;
     }
 
     if (null !== $this->suffix) {
@@ -424,6 +433,10 @@ class Config extends Model
 
     if (isset($map['userAgent'])) {
       $model->userAgent = $map['userAgent'];
+    }
+
+    if (isset($map['disableSdkUserAgentInsights'])) {
+      $model->disableSdkUserAgentInsights = $map['disableSdkUserAgentInsights'];
     }
 
     if (isset($map['suffix'])) {

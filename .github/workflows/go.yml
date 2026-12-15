@@ -34,7 +34,7 @@ jobs:
     - name: Build
       run: go mod tidy
     - name: Test
-      run: go test -race -coverprofile=coverage.txt -covermode=atomic ./client/... ./utils/... ./websocketUtils/...
+      run: go test -race -coverprofile=coverage.txt -covermode=atomic ./client/... ./utils/... ./websocketUtils/... ./internal/...
     - name: Require 90% diff coverage
       if: github.event_name == 'pull_request'
       run: |

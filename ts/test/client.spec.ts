@@ -9,10 +9,18 @@ import { Readable } from 'stream';
 
 import OpenApi, * as $OpenApi from "../src/client";
 import OpenApiUtil, * as $OpenApiUtil from '../src/utils';
+import UserAgent from '../src/internal/useragent';
 import Credential, * as $Credential from '@alicloud/credentials';
 import * as $dara from '@darabonba/typescript';
 import * as $_error from '../src/exceptions/error';
 import POP, * as $POP from '@alicloud/gateway-pop';
+
+const UA_BLOCK = ' acua/0.5.0 (' + (UserAgent as any).formatUserAgentFields(
+  (UserAgent as any).officialUserAgentFields('y', 'sts', 'static_sts')) + ')';
+// Released credential packages omit the acquisition path; the candidate
+// reports the caller parameter source, so the wire block can carry p,t.
+const UA_BLOCK_CANDIDATE = ' acua/0.5.0 (' + (UserAgent as any).formatUserAgentFields(
+  (UserAgent as any).officialUserAgentFields('y', 'sts', 'static_sts', 'p,t')) + ')';
 
 const server = http.createServer((req, res) => {
   if (req.headers['timeout'] === 'true') {
@@ -414,6 +422,83 @@ describe('$openapi', function () {
     }
   });
 
+  it("keeps the SDK prefix and emits acua/acuc on the default wire User-Agent", async function () {
+    let config = createConfig();
+    config.protocol = "HTTP";
+    config.signatureAlgorithm = "v2";
+    config.userAgent = "example";
+    let port = (server.address() as AddressInfo).port;
+    config.endpoint = `127.0.0.1:${port}`;
+    let client = new OpenApi(config);
+    let params = new $OpenApiUtil.Params({
+      action: "TestAPI",
+      version: "2022-06-01",
+      protocol: "HTTPS",
+      pathname: "/",
+      method: "POST",
+      authType: "AK",
+      style: "RPC",
+      reqBodyType: "formData",
+      bodyType: "json",
+    });
+    let result = await client.callApi(params, createOpenApiRequest(), createRuntimeOptions());
+    let wire = result["headers"]["user-agent"];
+    assert.ok([`${OpenApiUtil.getUserAgent("")}${UA_BLOCK} acuc/0.1 (example)`, `${OpenApiUtil.getUserAgent("")}${UA_BLOCK_CANDIDATE} acuc/0.1 (example)`].includes(wire), wire);
+  });
+
+  it("discards an invalid configured User-Agent but still sends the business request", async function () {
+    let config = createConfig();
+    config.protocol = "HTTP";
+    config.signatureAlgorithm = "v2";
+    config.userAgent = "broken\tagent";
+    let port = (server.address() as AddressInfo).port;
+    config.endpoint = `127.0.0.1:${port}`;
+    let client = new OpenApi(config);
+    let params = new $OpenApiUtil.Params({
+      action: "TestAPI",
+      version: "2022-06-01",
+      protocol: "HTTPS",
+      pathname: "/",
+      method: "POST",
+      authType: "AK",
+      style: "RPC",
+      reqBodyType: "formData",
+      bodyType: "json",
+    });
+    let result = await client.callApi(params, createOpenApiRequest(), createRuntimeOptions());
+    assert.strictEqual(result.statusCode, 200);
+    assert.ok([OpenApiUtil.getUserAgent("") + UA_BLOCK, OpenApiUtil.getUserAgent("") + UA_BLOCK_CANDIDATE].includes(result["headers"]["user-agent"]), result["headers"]["user-agent"]);
+  });
+
+  it("keeps the SDK prefix and appends the configured User-Agent when the insights switch is on", async function () {
+    let config = createConfig();
+    config.protocol = "HTTP";
+    config.signatureAlgorithm = "v2";
+    config.userAgent = "CLI/demo acua/1.0.0 (l=Go) acuc/1.0 (example)";
+    config.disableSdkUserAgentInsights = true;
+    let port = (server.address() as AddressInfo).port;
+    config.endpoint = `127.0.0.1:${port}`;
+    let client = new OpenApi(config);
+    let params = new $OpenApiUtil.Params({
+      action: "TestAPI",
+      version: "2022-06-01",
+      protocol: "HTTPS",
+      pathname: "/",
+      method: "POST",
+      authType: "AK",
+      style: "RPC",
+      reqBodyType: "formData",
+      bodyType: "json",
+    });
+    let result = await client.callApi(params, createOpenApiRequest(), createRuntimeOptions());
+    assert.strictEqual(result["headers"]["user-agent"],
+      `${OpenApiUtil.getUserAgent("")} CLI/demo acua/1.0.0 (l=Go) acuc/1.0 (example)`);
+    let requestWithCaller = createOpenApiRequest();
+    requestWithCaller.headers = {...requestWithCaller.headers, "user-agent": "request-caller"};
+    result = await client.callApi(params, requestWithCaller, createRuntimeOptions());
+    assert.strictEqual(result["headers"]["user-agent"], `${OpenApiUtil.getUserAgent("request-caller")}`);
+  });
+
   it("call api for RPC With V2Sign AK Form should ok", async function () {
     let config = createConfig();
     let runtime = createRuntimeOptions();
@@ -439,7 +524,9 @@ describe('$openapi', function () {
     assert.strictEqual(headers["raw-body"], "key1=value&key2=1&key3=true");
     let regexp = /Action=TestAPI&Format=json&Version=2022-06-01&Timestamp=.+&SignatureNonce=.+&global-query=global-value&key1=value&key2=1&key3=true&SecurityToken=token&SignatureMethod=HMAC-SHA1&SignatureVersion=1\.0&AccessKeyId=ak&Signature=.+/;
     assert.ok(regexp.test(headers["raw-query"]));
-    assert.ok(String(headers["user-agent"]).endsWith("TeaDSL/2 config.userAgent"));
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
+    assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["global-key"], "global-value");
     assert.strictEqual(headers["extends-key"], "extends-value");
     assert.strictEqual(headers["x-acs-version"], "2022-06-01");
@@ -507,7 +594,9 @@ describe('$openapi', function () {
     assert.strictEqual(headers["raw-body"], "key1=value&key2=1&key3=true");
     let regexp = /Action=TestAPI&Format=json&Version=2022-06-01&Timestamp=.+&SignatureNonce=.+&global-query=global-value&key1=value&key2=1&key3=true/;
     assert.ok(regexp.test(headers["raw-query"]));
-    assert.ok(String(headers["user-agent"]).endsWith("TeaDSL/2 config.userAgent"));
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
+    assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["global-key"], "global-value");
     assert.strictEqual(headers["extends-key"], "extends-value");
     assert.strictEqual(headers["x-acs-version"], "2022-06-01");
@@ -549,7 +638,9 @@ describe('$openapi', function () {
     let headers = result["headers"];
     assert.strictEqual(headers["raw-body"], "key1=value&key2=1&key3=true");
     assert.strictEqual(headers["raw-query"], "global-query=global-value&key1=value&key2=1&key3=true");
-    assert.ok(String(headers["user-agent"]).endsWith("TeaDSL/2 config.userAgent"));
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
+    assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["x-acs-version"], "2022-06-01");
     assert.strictEqual(headers["x-acs-action"], "TestAPI");
     assert.strictEqual(headers["content-type"], "application/x-www-form-urlencoded");
@@ -670,7 +761,9 @@ describe('$openapi', function () {
     let headers = result["headers"];
     assert.strictEqual(headers["raw-body"], "{\"key1\":\"value\",\"key2\":1,\"key3\":true}");
     assert.strictEqual(headers["raw-query"], "global-query=global-value&key1=value&key2=1&key3=true");
-    assert.ok(String(headers["user-agent"]).endsWith("TeaDSL/2 config.userAgent"));
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
+    assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["x-acs-version"], "2022-06-01");
     assert.strictEqual(headers["x-acs-action"], "TestAPI");
     assert.strictEqual(headers["content-type"], "application/json; charset=utf-8");
@@ -717,7 +810,9 @@ describe('$openapi', function () {
     let headers = result["headers"];
     assert.strictEqual(headers["raw-body"], "key1=value&key2=1&key3=true");
     assert.strictEqual(headers["raw-query"], "global-query=global-value&key1=value&key2=1&key3=true");
-    assert.ok(String(headers["user-agent"]).endsWith("TeaDSL/2 config.userAgent"));
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
+    assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["x-acs-version"], "2022-06-01");
     assert.strictEqual(headers["x-acs-action"], "TestAPI");
     assert.strictEqual(headers["content-type"], "application/x-www-form-urlencoded");
@@ -798,7 +893,9 @@ describe('$openapi', function () {
     let headers = result["headers"];
     assert.strictEqual(headers["raw-body"], "{\"key1\":\"value\",\"key2\":1,\"key3\":true}");
     assert.strictEqual(headers["raw-query"], "global-query=global-value&key1=value&key2=1&key3=true&Format=json");
-    assert.ok(String(headers["user-agent"]).endsWith("TeaDSL/2 config.userAgent"));
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
+    assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["x-acs-version"], "2022-06-01");
     assert.strictEqual(headers["x-acs-action"], "TestAPI");
     assert.strictEqual(headers["content-type"], "application/json; charset=utf-8");
@@ -843,7 +940,9 @@ describe('$openapi', function () {
     let headers = result["headers"];
     assert.strictEqual(headers["raw-body"], "key1=value&key2=1&key3=true");
     assert.strictEqual(headers["raw-query"], "global-query=global-value&key1=value&key2=1&key3=true");
-    assert.ok(String(headers["user-agent"]).endsWith("TeaDSL/2 config.userAgent"));
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
+    assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["x-acs-version"], "2022-06-01");
     assert.strictEqual(headers["x-acs-action"], "TestAPI");
     assert.strictEqual(headers["content-type"], "application/x-www-form-urlencoded");
@@ -923,7 +1022,9 @@ describe('$openapi', function () {
     let headers = result["headers"];
     assert.strictEqual(headers["raw-body"], "{\"key1\":\"value\",\"key2\":1,\"key3\":true}");
     assert.strictEqual(headers["raw-query"], "global-query=global-value&key1=value&key2=1&key3=true");
-    assert.ok(String(headers["user-agent"]).endsWith("TeaDSL/2 config.userAgent"));
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
+    assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["x-acs-version"], "2022-06-01");
     assert.strictEqual(headers["x-acs-action"], "TestAPI");
     assert.strictEqual(headers["content-type"], "application/json; charset=utf-8");
@@ -970,7 +1071,9 @@ describe('$openapi', function () {
       let headers = event["headers"];
       assert.strictEqual(headers["raw-body"], "{\"key1\":\"value\",\"key2\":1,\"key3\":true}");
       assert.strictEqual(headers["raw-query"], "global-query=global-value&key1=value&key2=1&key3=true");
-      assert.ok(String(headers["user-agent"]).endsWith("TeaDSL/2 config.userAgent"));
+      assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
+    assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
       assert.strictEqual(headers["x-acs-version"], "2022-06-01");
       assert.strictEqual(headers["x-acs-action"], "TestAPI");
       assert.strictEqual(headers["content-type"], "application/json; charset=utf-8");
@@ -2632,5 +2735,200 @@ describe('extra client coverage', function () {
         // consume
       }
     });
+  });
+
+  function snapshotCredential(snapshot: string, providerName: string, typeName: string) {
+    const holder: any = {
+      calls: 0,
+      getType: () => typeName,
+      getCredential: async () => {
+        holder.calls = holder.calls + 1;
+        return {
+          accessKeyId: "ak",
+          accessKeySecret: "secret",
+          securityToken: "token",
+          type: typeName,
+          providerName: providerName,
+          credentialPath: snapshot,
+        };
+      },
+    };
+    return holder;
+  }
+
+  function snapshotClient(snapshot: string, providerName: string, typeName: string = "sts") {
+    const port = (server.address() as AddressInfo).port;
+    const config = new $OpenApiUtil.Config({
+      protocol: "HTTP",
+      endpoint: `127.0.0.1:${port}`,
+    });
+    const client: any = new OpenApi(config);
+    const credential = snapshotCredential(snapshot, providerName, typeName);
+    client._credential = credential;
+    return { client: client, credential: credential };
+  }
+
+  it("reports cp from the acquisition snapshot on the RPC path", async function () {
+    const env = snapshotClient("e,a,r,t", "oauth");
+    const result = await env.client.doRPCRequest("TestAPI", "2022-06-01", "HTTPS", "POST", "AK", "json",
+      createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf("cp=e,a,r,t") !== -1, wire);
+    assert.strictEqual(env.credential.calls, 1);
+  });
+
+  it("reports cp from the acquisition snapshot on the ROA path", async function () {
+    const env = snapshotClient("e,t,r,t", "static_sts");
+    const result = await env.client.doROARequest("TestAPI", "2022-06-01", "HTTPS", "POST", "AK", "/test", "json",
+      createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf("cp=e,t,r,t") !== -1, wire);
+    assert.strictEqual(env.credential.calls, 1);
+  });
+
+  it("reports cp from the acquisition snapshot on the form ROA path", async function () {
+    const env = snapshotClient("e,a,r,t", "oauth");
+    const result = await env.client.doROARequestWithForm("TestAPI", "2022-06-01", "HTTPS", "POST", "AK", "/test", "json",
+      createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf("cp=e,a,r,t") !== -1, wire);
+    assert.strictEqual(env.credential.calls, 1);
+  });
+
+  it("reports cp from the acquisition snapshot on the generic doRequest path", async function () {
+    const env = snapshotClient("e,w,t", "oidc_role_arn");
+    const result = await env.client.doRequest(new $OpenApiUtil.Params({
+      action: "TestAPI",
+      version: "2022-06-01",
+      protocol: "HTTPS",
+      pathname: "/test",
+      method: "POST",
+      authType: "AK",
+      style: "RPC",
+      reqBodyType: "json",
+      bodyType: "json",
+    }), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf("cp=e,w,t") !== -1, wire);
+    assert.strictEqual(env.credential.calls, 1);
+  });
+
+  function spiSnapshotClient(snapshot: string, providerName: string, typeName: string = "sts") {
+    const env = snapshotClient(snapshot, providerName, typeName);
+    const signed: any[] = [];
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async () => {},
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = context.configuration.endpoint;
+        context.request.pathname = "/";
+        if (context.request.authType !== "Anonymous") {
+          const credential = context.request.credential;
+          signed.push({
+            type: credential.getType(),
+            accessKeyId: await credential.getAccessKeyId(),
+            accessKeySecret: await credential.getAccessKeySecret(),
+            securityToken: await credential.getSecurityToken(),
+            bearerToken: credential.getBearerToken(),
+            snapshot: await credential.getCredential(),
+          });
+        }
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    return { client: env.client, credential: env.credential, signed: signed };
+  }
+
+  function spiParams(authType: string): $OpenApiUtil.Params {
+    return new $OpenApiUtil.Params({
+      action: "TestAPI",
+      version: "2022-06-01",
+      protocol: "HTTP",
+      pathname: "/",
+      method: "GET",
+      authType: authType,
+      style: "RPC",
+      reqBodyType: "json",
+      bodyType: "json",
+    });
+  }
+
+  it("reports the signing snapshot on the SPI execute path", async function () {
+    const env = spiSnapshotClient("e,w,t", "oidc_role_arn");
+    const result = await env.client.execute(spiParams("AK"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf("ac=y;cp=e,w,t") !== -1, wire);
+    assert.strictEqual(env.credential.calls, 1);
+    assert.strictEqual(env.signed.length, 1);
+    assert.strictEqual(env.signed[0].type, "sts");
+    assert.strictEqual(env.signed[0].accessKeyId, "ak");
+    assert.strictEqual(env.signed[0].accessKeySecret, "secret");
+    assert.strictEqual(env.signed[0].securityToken, "token");
+    assert.strictEqual(env.signed[0].snapshot.accessKeyId, "ak");
+    assert.strictEqual(env.signed[0].snapshot.credentialPath, "e,w,t");
+  });
+
+  it("degrades to the type on the SPI execute path without a snapshot", async function () {
+    const env = spiSnapshotClient("", "env/ram_role_arn");
+    const result = await env.client.execute(spiParams("AK"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf("cp=u,t") !== -1, wire);
+    assert.strictEqual(env.credential.calls, 1);
+  });
+
+  it("does not acquire credentials on the anonymous SPI execute path", async function () {
+    const env = spiSnapshotClient("e,w,t", "oidc_role_arn");
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf("cp=n") !== -1, wire);
+    assert.strictEqual(env.credential.calls, 0);
+    assert.deepStrictEqual(env.signed, []);
+  });
+
+  it("reports cp from the acquisition snapshot on the SSE path", async function () {
+    const env = snapshotClient("e,t,r,t", "static_sts");
+    const params = new $OpenApiUtil.Params({
+      action: "TestAPI",
+      version: "2022-06-01",
+      protocol: "HTTPS",
+      pathname: "/sse",
+      method: "POST",
+      authType: "AK",
+      style: "RPC",
+      reqBodyType: "json",
+      bodyType: "json",
+    });
+    let checked = false;
+    for await (const event of env.client.callSSEApi(params, createOpenApiRequest(), createRuntimeOptions())) {
+      const wire = String(event["headers"]["user-agent"]);
+      assert.ok(wire.indexOf("cp=e,t,r,t") !== -1, wire);
+      checked = true;
+    }
+    assert.ok(checked);
+    assert.strictEqual(env.credential.calls, 1);
+  });
+
+  it("degrades to the credential type when the snapshot has no credentialPath", async function () {
+    const env = snapshotClient("", "env/ram_role_arn");
+    const result = await env.client.doRPCRequest("TestAPI", "2022-06-01", "HTTPS", "POST", "AK", "json",
+      createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    // The provider name never reconstructs a chain (Go regression: e,r,t).
+    assert.ok(wire.indexOf("cp=u,t") !== -1, wire);
+    assert.ok(wire.indexOf("cp=e,r,t") === -1, wire);
+    assert.strictEqual(env.credential.calls, 1);
+  });
+
+  it("keeps cp=n for anonymous requests", async function () {
+    const port = (server.address() as AddressInfo).port;
+    const config = new $OpenApiUtil.Config({
+      protocol: "HTTP",
+      endpoint: `127.0.0.1:${port}`,
+    });
+    const client = new OpenApi(config);
+    const result = await client.doRPCRequest("TestAPI", "2022-06-01", "HTTPS", "POST", "Anonymous", "json",
+      createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf("cp=n") !== -1, wire);
   });
 });

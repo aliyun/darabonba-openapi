@@ -1,9 +1,25 @@
 #include <gtest/gtest.h>
 #include <alibabacloud/Utils.hpp>
+#include <alibabacloud/Openapi.hpp>
+#include <alibabacloud/utils/models/Config.hpp>
+#include <alibabacloud/utils/models/OpenApiRequest.hpp>
+#include <alibabacloud/utils/models/Params.hpp>
 #include <alibabacloud/gateway/POP.hpp>
 #include <alibabacloud/OpenapiException.hpp>
 #include <alibabacloud/credentials/Client.hpp>
+#if defined(__has_include)
+#if __has_include(<alibabacloud/credentials/CredentialPath.hpp>)
+#include <alibabacloud/credentials/CredentialPath.hpp>
+#define OPENAPI_TEST_HAS_CREDENTIAL_PATH 1
+#endif
+#endif
 #include <alibabacloud/credentials/Model.hpp>
+#include <alibabacloud/credentials/provider/AccessKeyProvider.hpp>
+#include <alibabacloud/credentials/provider/OIDCRoleArnProvider.hpp>
+#include <alibabacloud/credentials/provider/Provider.hpp>
+#include <alibabacloud/credentials/provider/RamRoleArnProvider.hpp>
+#include <alibabacloud/credentials/provider/RefreshableProvider.hpp>
+#include <alibabacloud/credentials/provider/StsProvider.hpp>
 #include <darabonba/http/Request.hpp>
 #include <darabonba/encode/Encoder.hpp>
 #include <darabonba/Stream.hpp>
@@ -13,6 +29,39 @@
 #include <map>
 #include <utility>
 #include <vector>
+#include <cstdlib>
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <atomic>
+#include <cctype>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#endif
+
+namespace AlibabaCloud {
+namespace OpenApi {
+namespace Utils {
+
+class UserAgentTestAccess : public Utils {
+public:
+  using Utils::applyUserAgent;
+  using Utils::applyUserAgentCredentialPath;
+  using Utils::credentialPath;
+  using Utils::credentialPathWithSnapshot;
+  using Utils::credentialTypeForAuthType;
+  using Utils::formatUserAgentFields;
+  using Utils::getUserAgentValue;
+  using Utils::officialUserAgentFields;
+};
+
+} // namespace Utils
+} // namespace OpenApi
+} // namespace AlibabaCloud
 
 using namespace std;
 using namespace AlibabaCloud::OpenApi::Utils;
@@ -29,6 +78,332 @@ struct DownloadResponseModel {
 };
 
 } // namespace
+
+TEST(UserAgentValueTest, OfficialFieldsCarryRealVersionAndEscapeCaller) {
+  const string block = " acua/0.5.0 (" + UserAgentTestAccess::formatUserAgentFields(UserAgentTestAccess::officialUserAgentFields()) + ")";
+  const map<string, string> fields = UserAgentTestAccess::officialUserAgentFields();
+  EXPECT_EQ("openapi-core@1.0.1", fields.at("d"));
+  EXPECT_EQ(string::npos, fields.at("d").find("@v"));
+  EXPECT_EQ(0u, fields.at("l").find("C++/"));
+  EXPECT_NE(string::npos, fields.at("l").find_first_of("0123456789"));
+  EXPECT_NE(string("C++"), fields.at("l"));
+  EXPECT_NE(string::npos, UserAgentTestAccess::getUserAgentValue("", false).find("d=openapi-core@1.0.1"));
+  EXPECT_EQ(Utils::getUserAgent("") + block, UserAgentTestAccess::getUserAgentValue("", false));
+  EXPECT_EQ(Utils::getUserAgent(""), UserAgentTestAccess::getUserAgentValue("", true));
+  // Caller content is escaped in acuc: only % ( ) and backslash are encoded.
+  EXPECT_EQ(Utils::getUserAgent("") + block + " acuc/0.1 (team/blue %28test%29;a=d)",
+            UserAgentTestAccess::getUserAgentValue("team/blue (test);a=d", false));
+  EXPECT_EQ(Utils::getUserAgent("") + block + " acuc/0.1 (example)",
+            UserAgentTestAccess::getUserAgentValue("example", false));
+  const map<string, string> callerVectors = {
+      {"100%", "100%25"},
+      {"a\\b", "a%5Cb"},
+      {"two  spaces", "two  spaces"},
+      {"a+b/c=d", "a+b/c=d"},
+      {"CLI/3 (a(b)c)\\", "CLI/3 %28a%28b%29c%29%5C"},
+      {"\xe8\xae\xa1\xe5\x88\x92/1", "%E8%AE%A1%E5%88%92/1"},
+  };
+  for (const auto &item : callerVectors) {
+    EXPECT_EQ(Utils::getUserAgent("") + block + " acuc/0.1 (" + item.second + ")",
+              UserAgentTestAccess::getUserAgentValue(item.first, false)) << item.first;
+  }
+  // Encoding happens once from the original characters.
+  EXPECT_EQ(Utils::getUserAgent("") + block + " acuc/0.1 (a%2528b%2529)",
+            UserAgentTestAccess::getUserAgentValue("a%28b%29", false));
+  // Disabled insights keeps the caller string verbatim after the legacy prefix.
+  const string sample = "CLI/demo acua/1.0.0 (l=Go) acuc/1.0 (two  words)";
+  EXPECT_EQ(Utils::getUserAgent(sample), UserAgentTestAccess::getUserAgentValue(sample, true));
+  const string disabled = UserAgentTestAccess::getUserAgentValue(sample, true);
+  EXPECT_TRUE(disabled.rfind(sample) == disabled.size() - sample.size());
+}
+
+TEST(UserAgentValueTest, OfficialFieldFormatting) {
+  EXPECT_EQ("", UserAgentTestAccess::formatUserAgentFields({}));
+  EXPECT_EQ("", UserAgentTestAccess::formatUserAgentFields({{"l", ""}}));
+  EXPECT_EQ("a=x;l=Go/1.23;sg=2",
+            UserAgentTestAccess::formatUserAgentFields({{"sg", "2"}, {"l", "Go/1.23"}, {"a", "x"}}));
+  EXPECT_EQ("x=x%3By", UserAgentTestAccess::formatUserAgentFields({{"x", "x;y"}}));
+  EXPECT_EQ("x=x%253By", UserAgentTestAccess::formatUserAgentFields({{"x", "x%3By"}}));
+  EXPECT_EQ("x=x%3Dy", UserAgentTestAccess::formatUserAgentFields({{"x", "x=y"}}));
+  EXPECT_EQ("x=a%20b", UserAgentTestAccess::formatUserAgentFields({{"x", "a b"}}));
+  EXPECT_EQ("x=A-Z_0.9~:/+@-", UserAgentTestAccess::formatUserAgentFields({{"x", "A-Z_0.9~:/+@-"}}));
+  EXPECT_EQ("g=x%3By", UserAgentTestAccess::formatUserAgentFields({{"g", "x;y"}}));
+}
+
+TEST(UserAgentValueTest, ListFieldsKeepStructuralCommas) {
+  EXPECT_EQ("a=b,c", UserAgentTestAccess::formatUserAgentFields({{"a", "b,c"}}));
+  EXPECT_EQ("a=c,b", UserAgentTestAccess::formatUserAgentFields({{"a", "c,b"}}));
+  EXPECT_EQ("f=p,q", UserAgentTestAccess::formatUserAgentFields({{"f", "p,q"}}));
+  EXPECT_EQ("cp=c,a,r,t,r,t", UserAgentTestAccess::formatUserAgentFields({{"cp", "c,a,r,t,r,t"}}));
+  EXPECT_EQ("cp=x,y,x", UserAgentTestAccess::formatUserAgentFields({{"cp", "x,y,x"}}));
+  EXPECT_EQ("a=b%252Cc,d", UserAgentTestAccess::formatUserAgentFields({{"a", "b%2Cc,d"}}));
+  EXPECT_EQ("a=b%20c,d%3Be", UserAgentTestAccess::formatUserAgentFields({{"a", "b c,d;e"}}));
+}
+
+TEST(UserAgentValueTest, OfficialTextEncodingAndInvalidValues) {
+  EXPECT_EQ("l=%E8%AE%A1%E5%88%92/1",
+            UserAgentTestAccess::formatUserAgentFields({{"l", "\xe8\xae\xa1\xe5\x88\x92/1"}}));
+  EXPECT_EQ("", UserAgentTestAccess::formatUserAgentFields({{"l", "Go\t1"}}));
+  EXPECT_EQ("", UserAgentTestAccess::formatUserAgentFields({{"a", "b\tc"}}));
+  EXPECT_EQ("", UserAgentTestAccess::formatUserAgentFields({{"cp", "c,a\t"}}));
+  EXPECT_EQ("l=%C3%A9", UserAgentTestAccess::formatUserAgentFields({{"l", "\xc3\xa9"}}));
+  EXPECT_EQ("l=%F0%9F%98%80",
+            UserAgentTestAccess::formatUserAgentFields({{"l", "\xf0\x9f\x98\x80"}}));
+  EXPECT_EQ("", UserAgentTestAccess::formatUserAgentFields({{"s", "\xed\xa0\x80"}}));
+  EXPECT_EQ("", UserAgentTestAccess::formatUserAgentFields({{"s", "bad\xff"}}));
+  EXPECT_EQ("", UserAgentTestAccess::formatUserAgentFields({{"s", "\xc0\x80"}}));
+  EXPECT_EQ("", UserAgentTestAccess::formatUserAgentFields({{"s", "\xe8\xae"}}));
+  EXPECT_EQ("", UserAgentTestAccess::formatUserAgentFields({{"s", "\xe8\xae" "A"}}));
+  EXPECT_EQ("", UserAgentTestAccess::formatUserAgentFields({{"s", "\xe8" "A"}}));
+  EXPECT_EQ("sg=u", UserAgentTestAccess::formatUserAgentFields({{"sg", "2\t"}}));
+  EXPECT_EQ("cs=u", UserAgentTestAccess::formatUserAgentFields({{"cs", "Cloud\tSSO"}}));
+  EXPECT_EQ("cm=u", UserAgentTestAccess::formatUserAgentFields({{"cm", "1\n"}}));
+  EXPECT_EQ("ac=u", UserAgentTestAccess::formatUserAgentFields({{"ac", "1\x7f"}}));
+}
+
+TEST(UserAgentValueTest, InvalidCallerTextIsDiscarded) {
+  const string block = " acua/0.5.0 (" + UserAgentTestAccess::formatUserAgentFields(UserAgentTestAccess::officialUserAgentFields()) + ")";
+  for (const string caller : {"a\tb", "a\nb", "broken\xff" "agent"}) {
+    EXPECT_EQ(Utils::getUserAgent("") + block, UserAgentTestAccess::getUserAgentValue(caller, false)) << caller;
+  }
+  EXPECT_EQ(Utils::getUserAgent("") + block + " acuc/0.1 (caf%C3%A9)",
+            UserAgentTestAccess::getUserAgentValue("caf\xc3\xa9", false));
+  EXPECT_EQ(Utils::getUserAgent("") + block + " acuc/0.1 (smile%F0%9F%98%80)",
+            UserAgentTestAccess::getUserAgentValue("smile\xf0\x9f\x98\x80", false));
+}
+
+TEST(UserAgentValueTest, AnonymousCredentialTypeAndZeroTrustTokens) {
+  const map<string, string> empty;
+  EXPECT_EQ("access_key", UserAgentTestAccess::credentialTypeForAuthType(empty, "AK", "access_key"));
+  EXPECT_EQ("anonymous", UserAgentTestAccess::credentialTypeForAuthType(empty, "Anonymous", "access_key"));
+  EXPECT_EQ("anonymous", UserAgentTestAccess::credentialTypeForAuthType({{"Authorization", "Basic abc"}}, "Anonymous", ""));
+  EXPECT_EQ("bearer", UserAgentTestAccess::credentialTypeForAuthType({{"Authorization", "Bearer token"}}, "Anonymous", ""));
+  EXPECT_EQ("id_token", UserAgentTestAccess::credentialTypeForAuthType({{"x-acs-zero-trust-idtoken", "id"}}, "Anonymous", ""));
+  EXPECT_EQ("u,d", UserAgentTestAccess::credentialPath("id_token", ""));
+}
+
+TEST(UserAgentValueTest, CredentialPathDegradesToActualTypeWithoutSnapshot) {
+  // Provider names are never encoded: without a signing snapshot the same auth
+  // type always reports the same path, even for chained providers.
+  EXPECT_EQ("u,a", UserAgentTestAccess::credentialPath("access_key", "cli_profile/static_ak"));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPath("sts", "env/static_sts"));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPath("sts", "ecs_ram_role"));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPath("sts", "env/oidc_role_arn"));
+  EXPECT_EQ("u,t",
+            UserAgentTestAccess::credentialPath("sts", "cli_profile/static_ak/ram_role_arn/ram_role_arn"));
+  EXPECT_EQ("u,a", UserAgentTestAccess::credentialPath("access_key", "static_ak"));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPath("sts", ""));
+  EXPECT_EQ("n", UserAgentTestAccess::credentialPath("anonymous", ""));
+  EXPECT_EQ("u", UserAgentTestAccess::credentialPath("", ""));
+  EXPECT_EQ("u,b", UserAgentTestAccess::credentialPath("bearer", "system/bearer"));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPath("sts", "instance/ram_role_arn"));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPath("sts", "instance_metadata/ecs_ram_role"));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPath("sts", "oidc/ram_role_arn"));
+  EXPECT_EQ("u", UserAgentTestAccess::credentialPath("", "oidc_role_arn/env"));
+  EXPECT_EQ("u,q,a", UserAgentTestAccess::credentialPath("rsa_key_pair", "external/rsa_key_pair"));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPath("sts", "external"));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPath("sts", "uri"));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPath("sts", "uri/external"));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPath("sts", "env/cloud_sso"));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPath("sts", "env/oauth"));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPath("sts", "custom"));
+  EXPECT_EQ("u,a", UserAgentTestAccess::credentialPath("access_key", ""));
+  EXPECT_EQ("u,b", UserAgentTestAccess::credentialPath("bearer", ""));
+  EXPECT_EQ("u,r,t", UserAgentTestAccess::credentialPath("ram_role_arn", ""));
+  EXPECT_EQ("u,w,t", UserAgentTestAccess::credentialPath("oidc_role_arn", ""));
+  EXPECT_EQ("u,q,a", UserAgentTestAccess::credentialPath("rsa_key_pair", ""));
+  EXPECT_EQ("i,f,t", UserAgentTestAccess::credentialPath("instance", ""));
+  EXPECT_EQ("u,l,t", UserAgentTestAccess::credentialPath("cloud_sso", ""));
+  EXPECT_EQ("u,v,t", UserAgentTestAccess::credentialPath("oauth", ""));
+  EXPECT_EQ("h,t", UserAgentTestAccess::credentialPath("credentials_uri", ""));
+  EXPECT_EQ("h,t", UserAgentTestAccess::credentialPath("credential_uri", ""));
+  EXPECT_EQ("n", UserAgentTestAccess::credentialPath("none", ""));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPath("sts", "unknown_provider"));
+}
+
+TEST(UserAgentValueTest, CredentialPathValidatesTheWireGrammar) {
+  for (const auto *path : {"p", "p,,t", "p,t,", "x,foo,t", "c,t,r,a", "p,t;sg=1", "p,t\n"}) {
+    EXPECT_EQ("u,t", UserAgentTestAccess::credentialPathWithSnapshot("sts", "", path)) << path;
+  }
+  for (const auto *path : {"c,t,r,t,r,t", "e,o,w,t", "c,o,oi", "x,a", "k,q,a", "p,v,b", "u,g,t"}) {
+    EXPECT_EQ(path, UserAgentTestAccess::credentialPathWithSnapshot("sts", "", path));
+  }
+}
+
+TEST(UserAgentValueTest, OfficialFieldsReportAsyncCallAndCredentialPath) {
+  const map<string, string> fields = UserAgentTestAccess::officialUserAgentFields("n", "sts", "static_sts");
+  EXPECT_EQ("n", fields.at("ac"));
+  EXPECT_EQ("u,t", fields.at("cp"));
+  EXPECT_EQ("e,a,r,t", UserAgentTestAccess::officialUserAgentFields("n", "sts", "env/ram_role_arn", "e,a,r,t").at("cp"));
+  EXPECT_EQ("y", UserAgentTestAccess::officialUserAgentFields("y").at("ac"));
+  EXPECT_EQ("n", UserAgentTestAccess::officialUserAgentFields("n", "anonymous", "").at("cp"));
+  EXPECT_NE(string::npos, UserAgentTestAccess::getUserAgentValue("", false, "y", "sts", "").find("ac=y"));
+}
+
+TEST(UserAgentValueTest, AsyncCallSentinelResolvesToSyncEntry) {
+  EXPECT_EQ("n", UserAgentTestAccess::officialUserAgentFields("a").at("ac"));
+  EXPECT_EQ("n", UserAgentTestAccess::officialUserAgentFields("n").at("ac"));
+  EXPECT_EQ("y", UserAgentTestAccess::officialUserAgentFields("y").at("ac"));
+  EXPECT_EQ("u", UserAgentTestAccess::officialUserAgentFields("").at("ac"));
+}
+
+// The cp field prefers the path captured in the signing snapshot and degrades
+// to the actual credential type when that snapshot is empty.
+TEST(UserAgentValueTest, SnapshotPathWinsAndEmptySnapshotDegradesToType) {
+  EXPECT_EQ("e,a,r,t", UserAgentTestAccess::credentialPathWithSnapshot("sts", "env/ram_role_arn", "e,a,r,t"));
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPathWithSnapshot("sts", "env/ram_role_arn", "  e,a,r,t \t"));
+  EXPECT_EQ("e,t,r,t", UserAgentTestAccess::credentialPathWithSnapshot("sts", "env/ram_role_arn", "e,t,r,t"));
+  EXPECT_EQ("e,w,t", UserAgentTestAccess::credentialPathWithSnapshot("sts", "env/oidc_role_arn", "e,w,t"));
+  // Empty snapshots never reconstruct a chain from the provider name.
+  EXPECT_EQ("u,t", UserAgentTestAccess::credentialPathWithSnapshot("sts", "env/ram_role_arn/ram_role_arn", ""));
+  EXPECT_EQ("u,a", UserAgentTestAccess::credentialPathWithSnapshot("access_key", "static_ak", ""));
+  // Anonymous requests never expose credential material.
+  EXPECT_EQ("n", UserAgentTestAccess::credentialPathWithSnapshot("anonymous", "static_ak", "e,a,r,t"));
+  EXPECT_EQ("n", UserAgentTestAccess::officialUserAgentFields("n", "anonymous", "static_ak", "e,a").at("cp"));
+  EXPECT_EQ("e,t,r,t", UserAgentTestAccess::officialUserAgentFields("n", "sts", "env/ram_role_arn", "e,t,r,t").at("cp"));
+  EXPECT_NE(string::npos, UserAgentTestAccess::getUserAgentValue("", false, "n", "sts", "env/ram_role_arn", "e,w,t").find(";cp=e,w,t;"));
+}
+
+TEST(UserAgentValueTest, ApplyUserAgentCredentialPathUsesSigningSnapshot) {
+  const string base = UserAgentTestAccess::getUserAgentValue("caller", false, "n", "sts", "");
+  const string rewritten = UserAgentTestAccess::applyUserAgentCredentialPath(base, "sts", "e,a,r,t");
+  EXPECT_NE(string::npos, rewritten.find(";cp=e,a,r,t;"));
+  EXPECT_EQ(string::npos, rewritten.find("cp=u,t"));
+  EXPECT_NE(string::npos, rewritten.find("acuc/0.1 (caller)"));
+
+  const string degraded = UserAgentTestAccess::applyUserAgentCredentialPath(base, "sts", "");
+  EXPECT_NE(string::npos, degraded.find(";cp=u,t;"));
+
+  // No acua block (insights disabled or legacy value) is returned unchanged.
+  EXPECT_EQ("legacy-agent", UserAgentTestAccess::applyUserAgentCredentialPath("legacy-agent", "sts", "e,a,r,t"));
+
+  // Anonymous never reports a configured path.
+  const string anon = UserAgentTestAccess::getUserAgentValue("", false, "n", "anonymous", "");
+  EXPECT_NE(string::npos, UserAgentTestAccess::applyUserAgentCredentialPath(anon, "anonymous", "e,a,r,t").find(";cp=n;"));
+}
+
+namespace {
+const char *const kAgentEnvKeys[] = {
+    "AUGMENT_AGENT", "CLAUDECODE", "CLAUDE_CODE", "CURSOR_AGENT", "CODEX_SHELL",
+    "CODEX_SANDBOX", "ANTIGRAVITY_AGENT", "AMP_CURRENT_THREAD_ID", "DSH_SHELL",
+    "MAVIS_SESSION_TRANSFER_CLIENT", "GEMINI_CLI", "HERMES_AGENT", "CLINE_ACTIVE",
+    "KIMI_AGENT_CLIENT_ID", "ALIBABA_CLOUD_OPEN_AGENT", "OPENCODE", "OPENCODE_CLIENT",
+    "PI_CODING_AGENT", "QODER_AGENT", "QODER_CLI",
+    "QODERCN_CLI", "QWENPAW_LOG_LEVEL", "TRAE_BRAND_NAME", "KIRO_SESSION_ID",
+    "WORKBUDDY_APP_NAME", "COPILOT_CLI", "QWENWORK_BASE_URL", "QODERWORK_EXECUTION_ENV",
+    "ZCODE_APP_VERSION", "AGENT"};
+
+void uaSetEnv(const string &key, const string &value) {
+#ifdef _WIN32
+  _putenv_s(key.c_str(), value.c_str());
+#else
+  setenv(key.c_str(), value.c_str(), 1);
+#endif
+}
+
+void uaUnsetEnv(const string &key) {
+#ifdef _WIN32
+  _putenv_s(key.c_str(), "");
+#else
+  unsetenv(key.c_str());
+#endif
+}
+}  // namespace
+
+TEST(UserAgentValueTest, AgentRulesMatchSharedVectors) {
+  map<string, string> saved;
+  for (const char *key : kAgentEnvKeys) {
+    const char *value = getenv(key);
+    if (value != nullptr) {
+      saved[key] = value;
+    }
+    uaUnsetEnv(key);
+  }
+  struct AgentVector {
+    map<string, string> env;
+    string want;
+  };
+  const vector<AgentVector> vectors = {
+      {{}, "u"},
+      {{{"QWENWORK_BASE_URL", "   "}, {"AGENT", "  "}}, "u"},
+      {{{"COPILOT_CLI", "\xE3\x80\x80"}, {"AGENT", "\xC2\x85"}}, "u"},
+      {{{"COPILOT_CLI", "\xEF\xBB\xBF"}}, "x"},
+      {{{"AGENT", "my-agent"}}, "g"},
+      {{{"QODER_AGENT", "1"}, {"CURSOR_AGENT", "1"}}, "c,q"},
+      {{{"CODEX_SHELL", "1"}, {"CODEX_SANDBOX", "1"}}, "d"},
+      {{{"QODER_CLI", "1"}, {"AGENT", "my-agent"}}, "r"},
+      {{{"ALIBABA_CLOUD_OPEN_AGENT", "0"}}, "n"},
+      {{{"ALIBABA_CLOUD_OPEN_AGENT", "true"}}, "n"},
+      {{{"ALIBABA_CLOUD_OPEN_AGENT", "1"}}, "n"},
+      {{{"ALIBABA_CLOUD_OPEN_AGENT", " 1 "}}, "n"},
+      {{{"COPILOT_CLI", "true"}}, "x"},
+      {{{"COPILOT_CLI", "1"}}, "x"},
+      {{{"COPILOT_CLI", "2"}}, "x"},
+      {{{"COPILOT_CLI", "   "}}, "u"},
+      {{{"QODER_WORK_INTEGRATION_PRODUCT", "1"}}, "u"},
+      {{{"QODER_WORK_INTEGRATION_PRODUCT", "1"}, {"AGENT", "my-agent"}}, "g"},
+      {{{"QWENWORK_BASE_URL", "https://qwen"}, {"QODERWORK_EXECUTION_ENV", "prod"}}, "y"},
+  };
+  for (const auto &vector : vectors) {
+    for (const char *key : kAgentEnvKeys) {
+      uaUnsetEnv(key);
+    }
+    for (const auto &entry : vector.env) {
+      uaSetEnv(entry.first, entry.second);
+    }
+    EXPECT_EQ(vector.want, UserAgentTestAccess::officialUserAgentFields().at("a"));
+  }
+  for (const char *key : kAgentEnvKeys) {
+    uaUnsetEnv(key);
+  }
+  for (const auto &entry : saved) {
+    uaSetEnv(entry.first, entry.second);
+  }
+}
+
+TEST(UserAgentValueTest, ApplyUserAgentPrefersRequestCallerAndFallsBack) {
+  const string client = UserAgentTestAccess::getUserAgentValue("configured", false, "n", "sts", "static_sts");
+  map<string, string> headers = {
+      {"user-agent", "request-agent"},
+      {"x-acs-credentials-provider", "static_sts"},
+  };
+  UserAgentTestAccess::applyUserAgent(headers, client, "configured", false, "n", "sts");
+  EXPECT_EQ(UserAgentTestAccess::getUserAgentValue("request-agent", false, "n", "sts", "static_sts"),
+            headers["user-agent"]);
+  EXPECT_EQ("static_sts", headers["x-acs-credentials-provider"]);
+
+  map<string, string> bad = {{"user-agent", string("bad") + "\t" + "agent"}};
+  UserAgentTestAccess::applyUserAgent(bad, client, "configured", false, "n", "sts");
+  EXPECT_EQ(UserAgentTestAccess::getUserAgentValue("configured", false, "n", "sts", ""), bad["user-agent"]);
+
+  map<string, string> disabled = {{"user-agent", "request-agent"}};
+  UserAgentTestAccess::applyUserAgent(disabled, client, "configured", true, "n", "sts");
+  EXPECT_EQ("request-agent", disabled["user-agent"]);
+
+  map<string, string> plain = {};
+  UserAgentTestAccess::applyUserAgent(plain, "plain-client", "configured", false, "n", "sts");
+  EXPECT_NE(string::npos, plain["user-agent"].find(" acuc/0.1 (configured)"));
+
+  const string built = UserAgentTestAccess::getUserAgentValue("old-caller", false);
+  map<string, string> rewritten = {{"user-agent", built}};
+  UserAgentTestAccess::applyUserAgent(rewritten, built, "raw-caller", false, "n", "sts");
+  EXPECT_NE(string::npos, rewritten["user-agent"].find("acuc/0.1 (raw-caller)"));
+
+  map<string, string> disabledClient = {};
+  UserAgentTestAccess::applyUserAgent(disabledClient, "client", "configured", true, "n", "sts");
+  EXPECT_EQ("client", disabledClient["user-agent"]);
+}
+
+TEST(UserAgentValueTest, ConfigExposesInsightsSwitchNotOfficialFields) {
+  AlibabaCloud::OpenApi::Utils::Models::Config config;
+  EXPECT_FALSE(config.hasDisableSdkUserAgentInsights());
+  config.setDisableSdkUserAgentInsights(true);
+  EXPECT_TRUE(config.hasDisableSdkUserAgentInsights());
+  EXPECT_TRUE(config.getDisableSdkUserAgentInsights());
+  const Darabonba::Json restored = config.toMap();
+  EXPECT_TRUE(restored.at("disableSdkUserAgentInsights").get<bool>());
+  EXPECT_EQ(restored.end(), restored.find("officialUserAgentFields"));
+}
 
 TEST(POPTest, ExplicitEndpointSuffix) {
   AlibabaCloud::Gateway::POP client;
@@ -52,11 +427,15 @@ TEST(POPTest, EndpointSuffixValidation) {
   AlibabaCloud::Gateway::POP client;
   EXPECT_EQ("ecs.aliyuncs.alibaba", client.applyEndpointSuffix("ecs.aliyuncs.com", " \tALIYUNCS.ALIBABA\r\n"));
   EXPECT_EQ("ecs.aliyuncs.com", client.applyEndpointSuffix("ecs.aliyuncs.com", "  "));
+  // #313 allows arbitrary custom suffixes; only trim and lower-case are applied.
+  EXPECT_EQ("ecs.example.net", client.applyEndpointSuffix("ecs.aliyuncs.com", "example.net"));
+  EXPECT_EQ("ecs..foo", client.applyEndpointSuffix("ecs.aliyuncs.com", ".foo"));
+  EXPECT_EQ("ecs.a/b", client.applyEndpointSuffix("ecs.aliyuncs.com", "a/b"));
+  EXPECT_EQ("ecs.host:8080", client.applyEndpointSuffix("ecs.aliyuncs.com", "host:8080"));
   for (const string suffix : {"example.net", ".foo", "a/b", "host:8080"}) {
-    EXPECT_ANY_THROW(client.applyEndpointSuffix("ecs.aliyuncs.com", suffix));
     AlibabaCloud::Gateway::Models::AttributeMap attributes;
     attributes.setKey({{"endpointSuffix", suffix}});
-    EXPECT_ANY_THROW(client.resolveEndpointSuffix(attributes));
+    EXPECT_EQ(suffix, client.resolveEndpointSuffix(attributes));
   }
   AlibabaCloud::Gateway::Models::AttributeMap attributes;
   attributes.setKey({{"endpointSuffix", " ALIYUNCS.ALIBABA "}});
@@ -183,6 +562,98 @@ TEST(POPTest, ModifyRequestWritesHeadersBack) {
   EXPECT_FALSE(headers["x-acs-content-sha256"].empty());
   EXPECT_EQ(headers.end(), headers.find("Authorization"));
 }
+
+TEST(POPTest, ModifyRequestRewritesUserAgentCpAtSigningPoint) {
+  using AlibabaCloud::Credentials::Client;
+  using AlibabaCloud::Credentials::Models::Config;
+  using AlibabaCloud::Gateway::Models::AttributeMap;
+  using AlibabaCloud::Gateway::Models::InterceptorContext;
+  using AlibabaCloud::Gateway::Models::InterceptorContextConfiguration;
+  using AlibabaCloud::Gateway::Models::InterceptorContextRequest;
+  Config credentialConfig;
+  credentialConfig.setType("access_key");
+  credentialConfig.setAccessKeyId("ak");
+  credentialConfig.setAccessKeySecret("secret");
+  InterceptorContextRequest request(json({
+      {"pathname", "/"},
+      {"method", "GET"},
+      {"productId", "ecs"},
+      {"action", "DescribeInstances"},
+      {"version", "2014-05-26"},
+      {"authType", "AK"},
+      {"userAgent", UserAgentTestAccess::getUserAgentValue("caller", false, "n")}}));
+  InterceptorContextConfiguration config(json({
+      {"endpoint", "ecs.cn-hangzhou.aliyuncs.com"},
+      {"regionId", "cn-hangzhou"}}));
+  InterceptorContext context(json({{"request", request}, {"configuration", config}}));
+  request = context.getRequest();
+  request.setCredential(Client(credentialConfig));
+  context.setRequest(request);
+  AttributeMap attributes;
+  attributes.setKey({{"sdkUserAgentInsights", "enabled"}});
+  AlibabaCloud::Gateway::POP client;
+  client.modifyRequest(context, attributes);
+  const string userAgent = context.getRequest().getHeaders()["user-agent"];
+  // cp comes from the signing snapshot, not a provider-name chain.
+#ifdef OPENAPI_TEST_HAS_CREDENTIAL_PATH
+  EXPECT_NE(string::npos, userAgent.find(";cp=p,a;")) << userAgent;
+  EXPECT_EQ(string::npos, userAgent.find("cp=u,a")) << userAgent;
+#else
+  EXPECT_NE(string::npos, userAgent.find(";cp=u,a;")) << userAgent;
+  EXPECT_EQ(string::npos, userAgent.find("cp=p")) << userAgent;
+#endif
+  EXPECT_NE(string::npos, userAgent.find("acuc/0.1 (caller)")) << userAgent;
+}
+
+#ifdef OPENAPI_TEST_HAS_CREDENTIAL_PATH
+namespace {
+class SnapshotStubProvider : public AlibabaCloud::Credentials::Provider {
+public:
+  AlibabaCloud::Credentials::Models::CredentialModel getCredential() const override {
+    AlibabaCloud::Credentials::Models::CredentialModel model;
+    model.setType("sts");
+    model.setAccessKeyId("ak");
+    model.setAccessKeySecret("secret");
+    model.setSecurityToken("token");
+    model.setProviderName("env/ram_role_arn");
+    model.setCredentialPath("e,a,r,t");
+    return model;
+  }
+  string getProviderName() const override { return "env/ram_role_arn"; }
+};
+} // namespace
+
+TEST(POPTest, ModifyRequestUsesSigningSnapshotForCp) {
+  using AlibabaCloud::Credentials::Client;
+  using AlibabaCloud::Gateway::Models::AttributeMap;
+  using AlibabaCloud::Gateway::Models::InterceptorContext;
+  using AlibabaCloud::Gateway::Models::InterceptorContextConfiguration;
+  using AlibabaCloud::Gateway::Models::InterceptorContextRequest;
+  InterceptorContextRequest request(json({
+      {"pathname", "/"},
+      {"method", "GET"},
+      {"productId", "ecs"},
+      {"action", "DescribeInstances"},
+      {"version", "2014-05-26"},
+      {"authType", "AK"},
+      {"userAgent", UserAgentTestAccess::getUserAgentValue("", false)}}));
+  InterceptorContextConfiguration config(json({
+      {"endpoint", "ecs.cn-hangzhou.aliyuncs.com"},
+      {"regionId", "cn-hangzhou"}}));
+  InterceptorContext context(json({{"request", request}, {"configuration", config}}));
+  request = context.getRequest();
+  request.setCredential(Client(make_shared<SnapshotStubProvider>()));
+  context.setRequest(request);
+  AttributeMap attributes;
+  attributes.setKey({{"sdkUserAgentInsights", "enabled"}});
+  AlibabaCloud::Gateway::POP client;
+  client.modifyRequest(context, attributes);
+  const string userAgent = context.getRequest().getHeaders()["user-agent"];
+  EXPECT_NE(string::npos, userAgent.find(";cp=e,a,r,t;")) << userAgent;
+  // A chain reconstructed from the provider name alone must not appear.
+  EXPECT_EQ(string::npos, userAgent.find("cp=e,r,t")) << userAgent;
+}
+#endif
 
 AlibabaCloud::Gateway::Models::InterceptorContext responseContext(
     const string &bodyType, int64_t status,
@@ -633,6 +1104,723 @@ TEST(UtilsTest, GetEndpointRules) {
   
   string endpoint4 = Utils::getEndpointRules("ecs", "cn-hangzhou", "central", "public", "");
   EXPECT_EQ("ecs.aliyuncs.com", endpoint4);
+}
+
+// Test the Config switch that controls the SDK insights segments.
+TEST(ConfigTest, DisableSdkUserAgentInsightsRoundTrip) {
+  Models::Config config;
+  EXPECT_TRUE(config.empty());
+  EXPECT_FALSE(config.hasDisableSdkUserAgentInsights());
+  EXPECT_FALSE(config.getDisableSdkUserAgentInsights());
+  config.setDisableSdkUserAgentInsights(true);
+  EXPECT_TRUE(config.hasDisableSdkUserAgentInsights());
+  EXPECT_TRUE(config.getDisableSdkUserAgentInsights());
+  EXPECT_FALSE(config.empty());
+  const Darabonba::Json map = config.toMap();
+  ASSERT_TRUE(map.contains("disableSdkUserAgentInsights"));
+  EXPECT_TRUE(map.at("disableSdkUserAgentInsights").get<bool>());
+  Models::Config restored(map);
+  ASSERT_TRUE(restored.hasDisableSdkUserAgentInsights());
+  EXPECT_TRUE(restored.getDisableSdkUserAgentInsights());
+  config.deleteDisableSdkUserAgentInsights();
+  EXPECT_FALSE(config.hasDisableSdkUserAgentInsights());
+  EXPECT_TRUE(config.empty());
+}
+
+#ifndef _WIN32
+namespace {
+
+// Minimal loopback HTTP server that records the User-Agent of each request.
+class LocalHttpServer {
+ public:
+  LocalHttpServer() {
+    listenFd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    ::setsockopt(listenFd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    ::bind(listenFd_, reinterpret_cast<sockaddr *>(&addr), sizeof(addr));
+    socklen_t len = sizeof(addr);
+    ::getsockname(listenFd_, reinterpret_cast<sockaddr *>(&addr), &len);
+    port_ = ntohs(addr.sin_port);
+    ::listen(listenFd_, 8);
+    thread_ = std::thread([this] { serve(); });
+  }
+
+  ~LocalHttpServer() {
+    stop_ = true;
+    ::shutdown(listenFd_, SHUT_RDWR);
+    ::close(listenFd_);
+    if (thread_.joinable()) {
+      thread_.join();
+    }
+  }
+
+  string endpoint() const { return "127.0.0.1:" + std::to_string(port_); }
+
+  string proxyUrl() const { return "http://127.0.0.1:" + std::to_string(port_); }
+
+  void setPayload(const string &payload) {
+    std::lock_guard<std::mutex> lock(mu_);
+    payload_ = payload;
+  }
+
+  void setStatus(int status) {
+    std::lock_guard<std::mutex> lock(mu_);
+    status_ = status;
+  }
+
+  string nextHost() {
+    std::unique_lock<std::mutex> lock(mu_);
+    cv_.wait_for(lock, std::chrono::seconds(10), [this] { return !hosts_.empty(); });
+    if (hosts_.empty()) {
+      return "";
+    }
+    string host = hosts_.front();
+    hosts_.erase(hosts_.begin());
+    return host;
+  }
+
+  string nextTarget() {
+    std::unique_lock<std::mutex> lock(mu_);
+    cv_.wait_for(lock, std::chrono::seconds(10), [this] { return !targets_.empty(); });
+    if (targets_.empty()) {
+      return "";
+    }
+    string target = targets_.front();
+    targets_.erase(targets_.begin());
+    return target;
+  }
+
+  size_t requestCount() {
+    std::lock_guard<std::mutex> lock(mu_);
+    return requestCount_;
+  }
+
+  bool sawCredentialProviderHeader() {
+    std::lock_guard<std::mutex> lock(mu_);
+    return sawCredentialProviderHeader_;
+  }
+
+  string nextUserAgent() {
+    std::unique_lock<std::mutex> lock(mu_);
+    cv_.wait_for(lock, std::chrono::seconds(10), [this] { return !userAgents_.empty(); });
+    if (userAgents_.empty()) {
+      return "";
+    }
+    string ua = userAgents_.front();
+    userAgents_.erase(userAgents_.begin());
+    return ua;
+  }
+
+ private:
+  static string lower(string value) {
+    for (char &c : value) {
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return value;
+  }
+
+  void serve() {
+    while (!stop_) {
+      int fd = ::accept(listenFd_, nullptr, nullptr);
+      if (fd < 0) {
+        return;
+      }
+      string head;
+      char ch = 0;
+      while (head.find("\r\n\r\n") == string::npos && ::recv(fd, &ch, 1, 0) == 1) {
+        head.push_back(ch);
+      }
+      size_t contentLength = 0;
+      const size_t lengthPos = lower(head).find("content-length:");
+      if (lengthPos != string::npos) {
+        const size_t lineEnd = head.find("\r\n", lengthPos);
+        contentLength = static_cast<size_t>(
+            std::stoul(head.substr(lengthPos + 15, lineEnd - lengthPos - 15)));
+      }
+      string body(contentLength, '\0');
+      size_t received = 0;
+      while (received < contentLength) {
+        const ssize_t n = ::recv(fd, &body[received], contentLength - received, 0);
+        if (n <= 0) {
+          break;
+        }
+        received += static_cast<size_t>(n);
+      }
+      recordRequest(head);
+      recordUserAgent(head);
+      string customPayload;
+      int status = 200;
+      {
+        std::lock_guard<std::mutex> lock(mu_);
+        customPayload = payload_;
+        status = status_;
+      }
+      const string payload = lower(head).find("/upload/") != string::npos
+                                 ? "<Result><Key>bucket/key</Key></Result>"
+                                 : customPayload;
+      const string response = "HTTP/1.1 " + std::to_string(status) + " OK\r\nContent-Type: application/json\r\nContent-Length: " +
+                              std::to_string(payload.size()) +
+                              "\r\nConnection: close\r\n\r\n" + payload;
+      ::send(fd, response.data(), response.size(), 0);
+      ::close(fd);
+    }
+  }
+
+  void recordRequest(const string &head) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const size_t firstSpace = head.find(' ');
+    const size_t secondSpace = firstSpace == string::npos ? string::npos : head.find(' ', firstSpace + 1);
+    if (firstSpace != string::npos && secondSpace != string::npos) {
+      targets_.push_back(head.substr(firstSpace + 1, secondSpace - firstSpace - 1));
+    }
+    const string lowerHead = lower(head);
+    sawCredentialProviderHeader_ = sawCredentialProviderHeader_ ||
+        lowerHead.find("\r\nx-acs-credentials-provider:") != string::npos;
+    const size_t hostStart = lowerHead.find("host:");
+    if (hostStart != string::npos) {
+      const size_t lineEnd = head.find("\r\n", hostStart);
+      string host = head.substr(hostStart + 5, lineEnd - hostStart - 5);
+      const size_t first = host.find_first_not_of(" \t");
+      const size_t last = host.find_last_not_of(" \t\r\n");
+      hosts_.push_back(first == string::npos ? "" : host.substr(first, last - first + 1));
+    }
+    cv_.notify_all();
+  }
+
+  void recordUserAgent(const string &head) {
+    std::lock_guard<std::mutex> lock(mu_);
+    ++requestCount_;
+    const string lowerHead = lower(head);
+    const size_t start = lowerHead.find("user-agent:");
+    if (start == string::npos) {
+      return;
+    }
+    const size_t end = head.find("\r\n", start);
+    string ua = head.substr(start + 11, end - start - 11);
+    const size_t first = ua.find_first_not_of(" \t");
+    const size_t last = ua.find_last_not_of(" \t\r\n");
+    ua = first == string::npos ? "" : ua.substr(first, last - first + 1);
+    userAgents_.push_back(ua);
+    cv_.notify_all();
+  }
+
+  int listenFd_ = -1;
+  int port_ = 0;
+  std::atomic<bool> stop_{false};
+  std::thread thread_;
+  std::mutex mu_;
+  std::condition_variable cv_;
+  std::vector<string> userAgents_;
+  std::vector<string> hosts_;
+  std::vector<string> targets_;
+  string payload_{"{}"};
+  int status_ = 200;
+  size_t requestCount_ = 0;
+  bool sawCredentialProviderHeader_ = false;
+};
+
+Models::Config receiverConfig(const LocalHttpServer &server, const string &caller, bool disable) {
+  Models::Config config;
+  config.setProtocol("http");
+  config.setEndpoint(server.endpoint());
+  config.setRegionId("cn-hangzhou");
+  config.setUserAgent(caller);
+  config.setReadTimeout(5000);
+  config.setConnectTimeout(5000);
+  config.setDisableSdkUserAgentInsights(disable);
+  return config;
+}
+
+Models::Params requestParams(bool useForm) {
+  Models::Params params;
+  params.setAction("DescribeTest").setVersion("2020-01-01");
+  params.setProtocol("http").setMethod("POST").setAuthType("Anonymous");
+  params.setBodyType("json").setPathname("/");
+  params.setStyle(useForm ? "ROA" : "RPC");
+  params.setReqBodyType("json");
+  return params;
+}
+
+// Shape returned by the STS AssumeRole/OIDC endpoints used by credentials.
+string stsCredentialsPayload() {
+  return R"({"Code":"Success","Credentials":{"AccessKeyId":"ak","AccessKeySecret":"sk","SecurityToken":"st","Expiration":"2099-01-01T00:00:00Z"}})";
+}
+
+// Saves and restores one environment variable for the lifetime of the guard.
+class ScopedEnv {
+ public:
+  ScopedEnv(const string &name, const string &value) : name_(name) {
+    const char *old = std::getenv(name.c_str());
+    had_ = old != nullptr;
+    if (had_) {
+      old_ = old;
+    }
+    ::setenv(name.c_str(), value.c_str(), 1);
+  }
+  ~ScopedEnv() {
+    if (had_) {
+      ::setenv(name_.c_str(), old_.c_str(), 1);
+    } else {
+      ::unsetenv(name_.c_str());
+    }
+  }
+
+ private:
+  string name_;
+  bool had_ = false;
+  string old_;
+};
+
+class CountingCredentialProvider : public AlibabaCloud::Credentials::Provider {
+ public:
+  explicit CountingCredentialProvider(AlibabaCloud::Credentials::Models::CredentialModel model)
+      : model_(std::move(model)) {}
+  AlibabaCloud::Credentials::Models::CredentialModel getCredential() const override {
+    acquisitions_.fetch_add(1);
+    return model_;
+  }
+  string getProviderName() const override { return "counting"; }
+  int acquisitions() const { return acquisitions_.load(); }
+
+ private:
+  AlibabaCloud::Credentials::Models::CredentialModel model_;
+  mutable std::atomic<int> acquisitions_{0};
+};
+
+class CapturingCustomSPI : public AlibabaCloud::Gateway::SPI {
+ public:
+  void modifyConfiguration(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                           AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    (void)attributes;
+    auto config = context.getConfiguration();
+    (void)config;
+  }
+  void modifyRequest(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                     AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    (void)attributes;
+    auto request = context.getRequest();
+    auto headers = request.getHeaders();
+    headers["host"] = context.getConfiguration().getEndpoint();
+    request.setHeaders(headers);
+    request.setUserAgent(headers.at("user-agent"));
+    context.setRequest(request);
+    capturedUserAgent = request.getUserAgent();
+    capturedHeader = headers.at("user-agent");
+    sawCredential = request.hasCredential() && request.getCredential() != nullptr;
+    if (sawCredential) {
+      firstModel = request.getCredential()->getCredential();
+      secondModel = request.getCredential()->getCredential();
+    }
+  }
+  void modifyResponse(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                      AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    (void)context;
+    (void)attributes;
+  }
+  bool sawCredential = false;
+  string capturedUserAgent;
+  string capturedHeader;
+  AlibabaCloud::Credentials::Models::CredentialModel firstModel;
+  AlibabaCloud::Credentials::Models::CredentialModel secondModel;
+};
+
+} // namespace
+
+// Every request path must send the composed SDK User-Agent value.
+TEST(UserAgentTransportTest, RequestPathsSendInsightsHeader) {
+  LocalHttpServer server;
+  const string caller = "AlibabaCloud/1.0 CppDemo";
+  const string expect = UserAgentTestAccess::getUserAgentValue(caller, false, "n", "anonymous");
+  Models::Config config = receiverConfig(server, caller, false);
+  AlibabaCloud::OpenApi::Client client(config);
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+
+  client.doRPCRequest("DescribeTest", "2020-01-01", "http", "POST", "Anonymous", "json", request, runtime);
+  EXPECT_EQ(expect, server.nextUserAgent());
+
+  client.doROARequest("DescribeTest", "2020-01-01", "http", "POST", "Anonymous", "/", "json", request, runtime);
+  EXPECT_EQ(expect, server.nextUserAgent());
+
+  client.doROARequestWithForm("DescribeTest", "2020-01-01", "http", "POST", "Anonymous", "/", "json", request, runtime);
+  EXPECT_EQ(expect, server.nextUserAgent());
+
+  client.doRequest(requestParams(false), request, runtime);
+  EXPECT_EQ(UserAgentTestAccess::getUserAgentValue(caller, false, "n", "anonymous"), server.nextUserAgent());
+
+  class CheckingGateway : public AlibabaCloud::Gateway::POP {
+  public:
+    void modifyRequest(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                       AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+      const auto request = context.getRequest();
+      EXPECT_EQ(request.getUserAgent(), request.getHeaders().at("user-agent"));
+      AlibabaCloud::Gateway::POP::modifyRequest(context, attributes);
+    }
+  };
+  client.setGatewayClient(make_shared<CheckingGateway>());
+  client.execute(requestParams(true), request, runtime);
+  EXPECT_EQ(expect, server.nextUserAgent());
+
+  const string requestCaller = "caller acua/0.5.0 (cp=c,a)";
+  request.setHeaders({{"User-Agent", requestCaller}});
+  client.execute(requestParams(true), request, runtime);
+  EXPECT_EQ(UserAgentTestAccess::getUserAgentValue(requestCaller, false, "n", "anonymous"), server.nextUserAgent());
+}
+
+// execute freezes one credential acquisition before building the UA and hands
+// that frozen snapshot to custom SPI gateways, so non-POP gateways can sign and
+// report cp from the same snapshot without a second acquisition.
+TEST(UserAgentTransportTest, ExecuteWithCustomSpiUsesFrozenCredentialSnapshot) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "CppDemo", false);
+  AlibabaCloud::Credentials::Models::CredentialModel model;
+  model.setType("sts").setAccessKeyId("snap-ak").setAccessKeySecret("snap-sk")
+      .setSecurityToken("snap-token");
+  auto provider = make_shared<CountingCredentialProvider>(model);
+  config.setCredential(make_shared<AlibabaCloud::Credentials::Client>(provider));
+  AlibabaCloud::OpenApi::Client client(config);
+  auto spi = make_shared<CapturingCustomSPI>();
+  client.setGatewayClient(spi);
+  Models::Params params = requestParams(true);
+  params.setAuthType("AK");
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+
+  auto result = client.execute(params, request, runtime);
+  EXPECT_EQ(200, result.value("statusCode", 0));
+  EXPECT_EQ(1, provider->acquisitions());
+  EXPECT_TRUE(spi->sawCredential);
+  EXPECT_EQ("snap-ak", spi->firstModel.getAccessKeyId());
+  EXPECT_EQ("snap-token", spi->secondModel.getSecurityToken());
+  const string ua = server.nextUserAgent();
+  EXPECT_EQ(spi->capturedUserAgent, ua);
+  EXPECT_EQ(spi->capturedHeader, ua);
+  EXPECT_NE(string::npos, ua.find(";cp=u,t;")) << ua;
+  EXPECT_NE(string::npos, ua.find(";ac=n;")) << ua;
+}
+
+// The built-in POP gateway also signs with the frozen execute snapshot exactly
+// once and reports its cp on the wire.
+TEST(UserAgentTransportTest, ExecuteWithPopUsesFrozenCredentialSnapshot) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "CppDemo", false);
+  AlibabaCloud::Credentials::Models::CredentialModel model;
+  model.setType("sts").setAccessKeyId("snap-ak").setAccessKeySecret("snap-sk")
+      .setSecurityToken("snap-token");
+  auto provider = make_shared<CountingCredentialProvider>(model);
+  config.setCredential(make_shared<AlibabaCloud::Credentials::Client>(provider));
+  AlibabaCloud::OpenApi::Client client(config);
+  client.setGatewayClient(make_shared<AlibabaCloud::Gateway::POP>());
+  Models::Params params = requestParams(false);
+  params.setAuthType("AK");
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+
+  auto result = client.execute(params, request, runtime);
+  EXPECT_EQ(200, result.value("statusCode", 0));
+  EXPECT_EQ(1, provider->acquisitions());
+  const string ua = server.nextUserAgent();
+  EXPECT_NE(string::npos, ua.find(";cp=u,t;")) << ua;
+  EXPECT_NE(string::npos, ua.find(";ac=n;")) << ua;
+}
+
+// Disabling the insights keeps the legacy User-Agent on the wire.
+TEST(UserAgentTransportTest, DisabledSwitchSendsLegacyHeader) {
+  LocalHttpServer server;
+  const string caller = "AlibabaCloud/1.0 CppDemo";
+  Models::Config config = receiverConfig(server, caller, true);
+  AlibabaCloud::OpenApi::Client client(config);
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+
+  client.doRequest(requestParams(false), request, runtime);
+  EXPECT_EQ(Utils::getUserAgent(caller), server.nextUserAgent());
+}
+
+// Caller content is escaped exactly once on the wire.
+TEST(UserAgentTransportTest, CallerContentEscapedOnWire) {
+  LocalHttpServer server;
+  const string caller = "team/blue (test);a=d 100%\\";
+  Models::Config config = receiverConfig(server, caller, false);
+  AlibabaCloud::OpenApi::Client client(config);
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+
+  client.doRequest(requestParams(false), request, runtime);
+  const string block = " acua/0.5.0 (" + UserAgentTestAccess::formatUserAgentFields(UserAgentTestAccess::officialUserAgentFields("n", "anonymous")) + ")";
+  EXPECT_EQ(Utils::getUserAgent("") + block + " acuc/0.1 (team/blue %28test%29;a=d 100%25%5C)",
+            server.nextUserAgent());
+}
+
+// A direct Config access key must report the parameter source and sync entry.
+TEST(UserAgentTransportTest, DirectConfigAccessKeyDegradesToType) {
+  LocalHttpServer server;
+  const string caller = "CppDemo";
+  Models::Config config = receiverConfig(server, caller, false);
+  config.setAccessKeyId("test-ak");
+  config.setAccessKeySecret("test-secret");
+  AlibabaCloud::OpenApi::Client client(config);
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+
+#ifdef OPENAPI_TEST_HAS_CREDENTIAL_PATH
+  const string expect = UserAgentTestAccess::getUserAgentValue(caller, false, "n", "access_key", "", "p,a");
+  ASSERT_NE(string::npos, expect.find(";ac=n;cp=p,a;")) << expect;
+  EXPECT_EQ(string::npos, expect.find("cp=u,a")) << expect;
+#else
+  const string expect = UserAgentTestAccess::getUserAgentValue(caller, false, "n", "access_key");
+  ASSERT_NE(string::npos, expect.find(";ac=n;cp=u,a;")) << expect;
+  EXPECT_EQ(string::npos, expect.find("cp=p,")) << expect;
+#endif
+
+  Models::Params params = requestParams(false);
+  params.setAuthType("AK");
+  client.doRequest(params, request, runtime);
+  EXPECT_EQ(expect, server.nextUserAgent());
+
+  client.doRPCRequest("DescribeTest", "2020-01-01", "http", "POST", "AK", "json", request, runtime);
+  EXPECT_EQ(expect, server.nextUserAgent());
+}
+
+TEST(UserAgentTransportTest, ReplacedCredentialWithoutProviderNameOmitsDiagnosticHeader) {
+  class NamelessProvider : public AlibabaCloud::Credentials::Provider {
+   public:
+    AlibabaCloud::Credentials::Models::CredentialModel getCredential() const override {
+      AlibabaCloud::Credentials::Models::CredentialModel credential;
+      credential.setType("access_key");
+      credential.setAccessKeyId("ak");
+      credential.setAccessKeySecret("secret");
+      return credential;
+    }
+
+    string getProviderName() const override { return ""; }
+  };
+
+  class ClientWithReplacementCredential : public AlibabaCloud::OpenApi::Client {
+   public:
+    explicit ClientWithReplacementCredential(Models::Config &config) : Client(config) {
+      _credential = make_shared<AlibabaCloud::Credentials::Client>(make_shared<NamelessProvider>());
+    }
+  };
+
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "CppDemo", false);
+  config.setAccessKeyId("configured-ak");
+  config.setAccessKeySecret("configured-secret");
+  ClientWithReplacementCredential client(config);
+  Models::Params params = requestParams(false);
+  params.setAuthType("AK");
+  client.doRequest(params, Models::OpenApiRequest(), Darabonba::RuntimeOptions());
+  EXPECT_NE(string::npos, server.nextUserAgent().find(";cp=u,a;"));
+  EXPECT_FALSE(server.sawCredentialProviderHeader());
+}
+
+// An anonymous request reports no credential; injected tokens stay visible.
+TEST(UserAgentTransportTest, AnonymousReportsNoCredentialAndInjectedTokens) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "CppDemo", false);
+  config.setAccessKeyId("test-ak");
+  config.setAccessKeySecret("test-secret");
+  AlibabaCloud::OpenApi::Client client(config);
+  Darabonba::RuntimeOptions runtime;
+
+  Models::OpenApiRequest request;
+  client.doRequest(requestParams(false), request, runtime);
+  const string anonymous = server.nextUserAgent();
+  EXPECT_NE(string::npos, anonymous.find(";cp=n;")) << anonymous;
+  EXPECT_EQ(string::npos, anonymous.find("cp=p")) << anonymous;
+  EXPECT_EQ(string::npos, anonymous.find("cp=u")) << anonymous;
+
+  Models::OpenApiRequest bearer;
+  bearer.setHeaders(map<string, string>{{"Authorization", "Bearer caller-token"}});
+  client.doRequest(requestParams(false), bearer, runtime);
+  EXPECT_NE(string::npos, server.nextUserAgent().find(";cp=u,b;"));
+
+  Models::OpenApiRequest idToken;
+  idToken.setHeaders(map<string, string>{{"x-acs-zero-trust-idtoken", "id-token"}});
+  client.doRequest(requestParams(false), idToken, runtime);
+  EXPECT_NE(string::npos, server.nextUserAgent().find(";cp=u,d;"));
+}
+
+namespace {
+
+using CredentialsClient = AlibabaCloud::Credentials::Client;
+using CredentialsConfig = AlibabaCloud::Credentials::Models::Config;
+
+shared_ptr<CredentialsClient> credentialClientFrom(shared_ptr<AlibabaCloud::Credentials::Provider> provider) {
+  return make_shared<CredentialsClient>(provider);
+}
+
+// The final User-Agent must reuse the acquisition path captured by the same
+// snapshot that produced the signing material, with no extra acquisition.
+string sendWithCredential(const shared_ptr<CredentialsClient> &credential, LocalHttpServer &apiServer) {
+  Models::Config config = receiverConfig(apiServer, "CppDemo", false);
+  config.setCredential(credential);
+  AlibabaCloud::OpenApi::Client client(config);
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+  Models::Params params = requestParams(false);
+  params.setAuthType("AK");
+  client.doRequest(params, request, runtime);
+  return apiServer.nextUserAgent();
+}
+
+} // namespace
+
+// env AK -> AssumeRole: the snapshot reports e,a,r,t.
+// These cases need the credentials snapshot API introduced with credentialPath;
+// skip them when building against a released credentials package.
+#ifdef OPENAPI_TEST_HAS_CREDENTIAL_PATH
+TEST(UserAgentTransportTest, SnapshotReportsRamRoleArnEnvironmentAccessKey) {
+  LocalHttpServer credentialServer;
+  credentialServer.setPayload(stsCredentialsPayload());
+  LocalHttpServer apiServer;
+
+  auto inner = make_shared<AlibabaCloud::Credentials::AccessKeyProvider>(
+      "test-ak", "test-secret", AlibabaCloud::Credentials::CredentialPath::SOURCE_ENV);
+  auto provider = make_shared<AlibabaCloud::Credentials::RamRoleArnProvider>(
+      inner, "acs:ram::100:role/demo", "session", nullptr, 3600, "cn-hangzhou",
+      "http://" + credentialServer.endpoint(),
+      AlibabaCloud::Credentials::StaleValueBehavior::STRICT_,
+      make_shared<AlibabaCloud::Credentials::OneCallerBlocksPrefetch>());
+
+  const string ua = sendWithCredential(credentialClientFrom(provider), apiServer);
+  EXPECT_NE(string::npos, ua.find(";cp=e,a,r,t;")) << ua;
+  EXPECT_EQ(size_t(1), credentialServer.requestCount());
+}
+
+// env STS -> AssumeRole keeps the inner type: e,t,r,t.
+TEST(UserAgentTransportTest, SnapshotReportsRamRoleArnEnvironmentSts) {
+  LocalHttpServer credentialServer;
+  credentialServer.setPayload(stsCredentialsPayload());
+  LocalHttpServer apiServer;
+
+  auto inner = make_shared<AlibabaCloud::Credentials::StsProvider>(
+      "test-ak", "test-secret", "inner-token", AlibabaCloud::Credentials::CredentialPath::SOURCE_ENV);
+  auto provider = make_shared<AlibabaCloud::Credentials::RamRoleArnProvider>(
+      inner, "acs:ram::100:role/demo", "session", nullptr, 3600, "cn-hangzhou",
+      "http://" + credentialServer.endpoint(),
+      AlibabaCloud::Credentials::StaleValueBehavior::STRICT_,
+      make_shared<AlibabaCloud::Credentials::OneCallerBlocksPrefetch>());
+
+  const string ua = sendWithCredential(credentialClientFrom(provider), apiServer);
+  EXPECT_NE(string::npos, ua.find(";cp=e,t,r,t;")) << ua;
+  EXPECT_EQ(size_t(1), credentialServer.requestCount());
+}
+
+// env OIDC token -> AssumeRoleWithOIDC: e,w,t.
+TEST(UserAgentTransportTest, SnapshotReportsOidcRoleArnEnvironmentToken) {
+  ScopedEnv oidcToken("ALIBABA_CLOUD_OIDC_TOKEN", "env-oidc-token");
+  LocalHttpServer credentialServer;
+  credentialServer.setPayload(stsCredentialsPayload());
+  LocalHttpServer apiServer;
+
+  auto credentialConfig = make_shared<CredentialsConfig>();
+  credentialConfig->setRoleArn("acs:ram::100:role/demo");
+  credentialConfig->setOidcProviderArn("acs:ram::100:oidc-provider/demo");
+  credentialConfig->setStsEndpoint("http://" + credentialServer.endpoint());
+  auto provider = make_shared<AlibabaCloud::Credentials::OIDCRoleArnProvider>(
+      credentialConfig, AlibabaCloud::Credentials::StaleValueBehavior::STRICT_,
+      make_shared<AlibabaCloud::Credentials::OneCallerBlocksPrefetch>());
+
+  const string ua = sendWithCredential(credentialClientFrom(provider), apiServer);
+  EXPECT_NE(string::npos, ua.find(";cp=e,w,t;")) << ua;
+  EXPECT_EQ(size_t(1), credentialServer.requestCount());
+}
+#endif // OPENAPI_TEST_HAS_CREDENTIAL_PATH
+#endif
+
+// Product clients reach the upload helper through inheritance.
+class OSSPrivateLinkProductClient : public AlibabaCloud::OpenApi::Client {
+ public:
+  explicit OSSPrivateLinkProductClient(Models::Config &config) : Client(config) {}
+
+  Darabonba::Json upload(const string &url, const string &bucketName, const Darabonba::Json &form,
+                         const Darabonba::RuntimeOptions &runtime) {
+    return postOSSObjectWithURL(url, bucketName, form, runtime);
+  }
+};
+
+// OSS PrivateLink upload keeps the caller endpoint as Host and appends the
+// bucket to the path; the request must reach exactly one loopback endpoint.
+// The baseline URL parsing keeps host and port apart and the Host header only
+// carries the host, so the request routes through a local forward proxy to a
+// loopback server instead of relying on a non-default URL port.
+TEST(OSSPrivateURLTest, PreservesHostAndPathOnWire) {
+  LocalHttpServer server;
+  server.setPayload("<PostResponse><Key>dir/file.bin</Key></PostResponse>");
+  Models::Config config = receiverConfig(server, "CppDemo", false);
+  OSSPrivateLinkProductClient client(config);
+  Darabonba::Json form = Darabonba::Json::object();
+  form["host"] = "oss-cn-hangzhou.aliyuncs.com";
+  form["OSSAccessKeyId"] = "test-id";
+  form["policy"] = "test-policy";
+  form["Signature"] = "test-signature";
+  form["key"] = "dir/file.bin";
+  form["success_action_status"] = "201";
+  Darabonba::RuntimeOptions runtime;
+  runtime.setHttpProxy(server.proxyUrl());
+
+  for (const string &prefix : {string(""), string("/"), string("/proxy"), string("/proxy/")}) {
+    const string url = "http://oss-private.invalid" + prefix;
+    client.upload(url, "test-bucket", form, runtime);
+    EXPECT_EQ("oss-private.invalid", server.nextHost());
+    const string expect = (prefix == "/" || prefix == "/proxy/")
+                              ? prefix + "test-bucket/"
+                              : prefix + "/test-bucket/";
+    EXPECT_EQ("http://oss-private.invalid" + expect, server.nextTarget());
+  }
+  EXPECT_EQ(size_t(4), server.requestCount());
+}
+
+// Invalid endpoints fail before any transport call and keep the baseline error.
+TEST(OSSPrivateURLTest, InvalidURLsFailBeforeTransport) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "CppDemo", false);
+  OSSPrivateLinkProductClient client(config);
+  Darabonba::Json form = Darabonba::Json::object();
+  form["key"] = "dir/file.bin";
+  Darabonba::RuntimeOptions runtime;
+
+  for (const string &url : {string(""), string("example.com"), string("ftp://example.com"),
+                            string("http://user@example.com"), string("http://example.com/?a=b"),
+                            string("http://example.com?"), string("http://example.com/#fragment")}) {
+    try {
+      client.upload(url, "test-bucket", form, runtime);
+      FAIL() << "expected an invalid URL error for " << url;
+    } catch (const AlibabaCloud::OpenApi::Exceptions::ClientException &ex) {
+      EXPECT_EQ("InvalidOSSPrivateUrl", ex.code()) << url;
+    }
+  }
+  EXPECT_EQ(size_t(0), server.requestCount());
+}
+
+// The OSS error body keeps the baseline mapping of code, status and identifiers.
+TEST(OSSPrivateURLTest, ErrorXMLKeepsCodeAndIdentifiers) {
+  LocalHttpServer server;
+  server.setStatus(403);
+  server.setPayload("<Error><Code>AccessDenied</Code><Message>denied</Message>"
+                    "<RequestId>req-id</RequestId><HostId>host-id</HostId></Error>");
+  Models::Config config = receiverConfig(server, "CppDemo", false);
+  OSSPrivateLinkProductClient client(config);
+  Darabonba::Json form = Darabonba::Json::object();
+  form["key"] = "dir/file.bin";
+  Darabonba::RuntimeOptions runtime;
+  runtime.setHttpProxy(server.proxyUrl());
+
+  try {
+    client.upload("http://oss-private.invalid/errors", "test-bucket", form, runtime);
+    FAIL() << "expected the OSS error";
+  } catch (const AlibabaCloud::OpenApi::Exceptions::ClientException &ex) {
+    EXPECT_EQ("AccessDenied", ex.code());
+    EXPECT_EQ("denied", ex.message());
+    EXPECT_EQ(int64_t(403), ex.statusCode());
+  }
+  EXPECT_EQ(size_t(1), server.requestCount());
 }
 
 int main(int argc, char **argv) {

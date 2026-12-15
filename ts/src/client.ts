@@ -1,6 +1,7 @@
 // This file is auto-generated, don't edit it
 import * as $dara from '@darabonba/typescript';
 import OpenApiUtil, * as $OpenApiUtil from './utils';
+import UserAgent from './internal/useragent';
 import Credential, * as $Credential from '@alicloud/credentials';
 import SPI, * as $SPI from '@alicloud/gateway-spi';
 import * as fs from 'fs';
@@ -27,6 +28,7 @@ export default class Client {
   _protocol: string;
   _method: string;
   _userAgent: string;
+  _disableSdkUserAgentInsights: boolean;
   _endpointRule: string;
   _endpointMap: {[key: string ]: string};
   _suffix: string;
@@ -102,6 +104,7 @@ export default class Client {
     } else {
       this._userAgent = config.userAgent;
     }
+    this._disableSdkUserAgentInsights = config.disableSdkUserAgentInsights;
 
     this._endpoint = config.endpoint;
     this._endpointType = config.endpointType;
@@ -151,6 +154,8 @@ export default class Client {
    * @returns the response
    */
   async doRPCRequest(action: string, version: string, protocol: string, method: string, authType: string, bodyType: string, request: $OpenApiUtil.OpenApiRequest, runtime: $dara.RuntimeOptions): Promise<{[key: string]: any}> {
+    let credentialPathFromSnapshot: string;
+    let credentialModel: any;
     let _runtime: { [key: string]: any } = {
       key: runtime.key || this._key,
       cert: runtime.cert || this._cert,
@@ -235,7 +240,6 @@ export default class Client {
             host: this.endpointForRequest(request),
             'x-acs-version': version,
             'x-acs-action': action,
-            'user-agent': OpenApiUtil.getUserAgent(this._userAgent),
             ...globalHeaders,
             ...extendsHeaders,
             ...request.headers,
@@ -245,7 +249,6 @@ export default class Client {
             host: this.endpointForRequest(request),
             'x-acs-version': version,
             'x-acs-action': action,
-            'user-agent': OpenApiUtil.getUserAgent(this._userAgent),
             ...globalHeaders,
             ...extendsHeaders,
             ...request.headers,
@@ -270,7 +273,8 @@ export default class Client {
             });
           }
 
-          let credentialModel = await this._credential.getCredential();
+          credentialModel = await this._credential.getCredential();
+          credentialPathFromSnapshot = (credentialModel as { credentialPath?: string }).credentialPath;
           if (!$dara.isNull(credentialModel.providerName)) {
             request_.headers["x-acs-credentials-provider"] = credentialModel.providerName;
           }
@@ -308,6 +312,7 @@ export default class Client {
 
         }
 
+        UserAgent.applyUserAgentForAuthTypeWithSnapshot(request_.headers, this._userAgent, this._disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(credentialModel), UserAgent.credentialModelPath(credentialModel));
         _lastRequest = request_;
         let response_ = await $dara.doAction(request_, _runtime);
         _lastResponse = response_;
@@ -427,6 +432,8 @@ export default class Client {
    * @returns the response
    */
   async doROARequest(action: string, version: string, protocol: string, method: string, authType: string, pathname: string, bodyType: string, request: $OpenApiUtil.OpenApiRequest, runtime: $dara.RuntimeOptions): Promise<{[key: string]: any}> {
+    let credentialPathFromSnapshot: string;
+    let credentialModel: any;
     let _runtime: { [key: string]: any } = {
       key: runtime.key || this._key,
       cert: runtime.cert || this._cert,
@@ -503,7 +510,6 @@ export default class Client {
           'x-acs-signature-version': "1.0",
           'x-acs-version': version,
           'x-acs-action': action,
-          'user-agent': OpenApiUtil.getUserAgent(this._userAgent),
           ...globalHeaders,
           ...extendsHeaders,
           ...request.headers,
@@ -533,7 +539,8 @@ export default class Client {
             });
           }
 
-          let credentialModel = await this._credential.getCredential();
+          credentialModel = await this._credential.getCredential();
+          credentialPathFromSnapshot = (credentialModel as { credentialPath?: string }).credentialPath;
           if (!$dara.isNull(credentialModel.providerName)) {
             request_.headers["x-acs-credentials-provider"] = credentialModel.providerName;
           }
@@ -561,6 +568,7 @@ export default class Client {
 
         }
 
+        UserAgent.applyUserAgentForAuthTypeWithSnapshot(request_.headers, this._userAgent, this._disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(credentialModel), UserAgent.credentialModelPath(credentialModel));
         _lastRequest = request_;
         let response_ = await $dara.doAction(request_, _runtime);
         _lastResponse = response_;
@@ -687,6 +695,8 @@ export default class Client {
    * @returns the response
    */
   async doROARequestWithForm(action: string, version: string, protocol: string, method: string, authType: string, pathname: string, bodyType: string, request: $OpenApiUtil.OpenApiRequest, runtime: $dara.RuntimeOptions): Promise<{[key: string]: any}> {
+    let credentialPathFromSnapshot: string;
+    let credentialModel: any;
     let _runtime: { [key: string]: any } = {
       key: runtime.key || this._key,
       cert: runtime.cert || this._cert,
@@ -763,7 +773,6 @@ export default class Client {
           'x-acs-signature-version': "1.0",
           'x-acs-version': version,
           'x-acs-action': action,
-          'user-agent': OpenApiUtil.getUserAgent(this._userAgent),
           ...globalHeaders,
           ...extendsHeaders,
           ...request.headers,
@@ -794,7 +803,8 @@ export default class Client {
             });
           }
 
-          let credentialModel = await this._credential.getCredential();
+          credentialModel = await this._credential.getCredential();
+          credentialPathFromSnapshot = (credentialModel as { credentialPath?: string }).credentialPath;
           if (!$dara.isNull(credentialModel.providerName)) {
             request_.headers["x-acs-credentials-provider"] = credentialModel.providerName;
           }
@@ -822,6 +832,7 @@ export default class Client {
 
         }
 
+        UserAgent.applyUserAgentForAuthTypeWithSnapshot(request_.headers, this._userAgent, this._disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(credentialModel), UserAgent.credentialModelPath(credentialModel));
         _lastRequest = request_;
         let response_ = await $dara.doAction(request_, _runtime);
         _lastResponse = response_;
@@ -946,6 +957,8 @@ export default class Client {
    * @returns the response
    */
   async doRequest(params: $OpenApiUtil.Params, request: $OpenApiUtil.OpenApiRequest, runtime: $dara.RuntimeOptions): Promise<{[key: string]: any}> {
+    let credentialPathFromSnapshot: string;
+    let credentialModel: any;
     const protocol = `${this._protocol || params.protocol || ''}`.toLowerCase();
     let isWebSocket = protocol === 'ws' || protocol === 'wss';
     let wsHandler: $dara.WebSocketHandler | undefined;
@@ -1059,7 +1072,6 @@ export default class Client {
           host: this.endpointForRequest(request),
           'x-acs-version': params.version,
           'x-acs-action': params.action,
-          'user-agent': OpenApiUtil.getUserAgent(this._userAgent),
           'x-acs-date': OpenApiUtil.getTimestamp(),
           'x-acs-signature-nonce': OpenApiUtil.getNonce(),
           accept: "application/json",
@@ -1119,7 +1131,8 @@ export default class Client {
             });
           }
 
-          let credentialModel = await this._credential.getCredential();
+          credentialModel = await this._credential.getCredential();
+          credentialPathFromSnapshot = (credentialModel as { credentialPath?: string }).credentialPath;
           if (!$dara.isNull(credentialModel.providerName)) {
             request_.headers["x-acs-credentials-provider"] = credentialModel.providerName;
           }
@@ -1155,6 +1168,7 @@ export default class Client {
           }
         }
 
+        UserAgent.applyUserAgentForAuthTypeWithSnapshot(request_.headers, this._userAgent, this._disableSdkUserAgentInsights, 'a', params.authType, UserAgent.credentialSnapshotType(credentialModel), UserAgent.credentialModelPath(credentialModel));
         _lastRequest = request_;
         if (isWebSocket) {
           const streamHandler = new websocketUtils.StreamHandler(
@@ -1369,13 +1383,32 @@ export default class Client {
 
         }
 
+        // The SPI signing point asks the credential for material while signing.
+        // Freeze this request's acquisition so the signed material and the
+        // reported cp come from one snapshot.
+        let uaCredential: Credential = this._credential;
+        let uaCredentialType: string | undefined;
+        let uaCredentialPath: string | undefined;
+        if (params.authType === 'Anonymous') {
+          uaCredentialType = 'anonymous';
+        } else if (!$dara.isNull(this._credential)) {
+          const uaModel: any = await this._credential.getCredential();
+          uaCredentialType = uaModel.type;
+          uaCredentialPath = uaModel.credentialPath;
+          uaCredential = <any>{
+            getType: () => String(uaModel.type || ''),
+            getBearerToken: () => uaModel.bearerToken,
+            getAccessKeyId: async () => uaModel.accessKeyId,
+            getAccessKeySecret: async () => uaModel.accessKeySecret,
+            getSecurityToken: async () => uaModel.securityToken,
+            getCredential: async () => uaModel,
+          };
+        }
+        const uaHeaders = { ...globalHeaders, ...extendsHeaders, ...request.headers, ...headers };
+        UserAgent.applyUserAgentForAuthTypeWithSnapshot(uaHeaders, this._userAgent,
+          this._disableSdkUserAgentInsights, 'a', params.authType, uaCredentialType, uaCredentialPath);
         let requestContext = new $SPI.InterceptorContextRequest({
-          headers: {
-            ...globalHeaders,
-            ...extendsHeaders,
-            ...request.headers,
-            ...headers,
-          },
+          headers: uaHeaders,
           query: {
             ...globalQueries,
             ...extendsQueries,
@@ -1394,10 +1427,10 @@ export default class Client {
           bodyType: params.bodyType,
           reqBodyType: params.reqBodyType,
           style: params.style,
-          credential: this._credential,
+          credential: uaCredential,
           signatureVersion: this._signatureVersion,
           signatureAlgorithm: this._signatureAlgorithm,
-          userAgent: OpenApiUtil.getUserAgent(this._userAgent),
+          userAgent: uaHeaders['user-agent'],
         });
         let configurationContext = new $SPI.InterceptorContextConfiguration({
           regionId: this._regionId,
@@ -1457,6 +1490,8 @@ export default class Client {
   }
 
   async *callSSEApi(params: $OpenApiUtil.Params, request: $OpenApiUtil.OpenApiRequest, runtime: $dara.RuntimeOptions): AsyncGenerator<$_model.SSEResponse, any, unknown> {
+    let credentialPathFromSnapshot: string;
+    let credentialModel: any;
     let _runtime: { [key: string]: any } = {
       key: runtime.key || this._key,
       cert: runtime.cert || this._cert,
@@ -1534,7 +1569,6 @@ export default class Client {
           host: this.endpointForRequest(request),
           'x-acs-version': params.version,
           'x-acs-action': params.action,
-          'user-agent': OpenApiUtil.getUserAgent(this._userAgent),
           'x-acs-date': OpenApiUtil.getTimestamp(),
           'x-acs-signature-nonce': OpenApiUtil.getNonce(),
           accept: "application/json",
@@ -1587,7 +1621,8 @@ export default class Client {
 
         request_.headers["x-acs-content-sha256"] = hashedRequestPayload.toString("hex");
         if (params.authType != "Anonymous") {
-          let credentialModel = await this._credential.getCredential();
+          credentialModel = await this._credential.getCredential();
+          credentialPathFromSnapshot = (credentialModel as { credentialPath?: string }).credentialPath;
           if (!$dara.isNull(credentialModel.providerName)) {
             request_.headers["x-acs-credentials-provider"] = credentialModel.providerName;
           }
@@ -1613,6 +1648,7 @@ export default class Client {
 
         }
 
+        UserAgent.applyUserAgentForAuthTypeWithSnapshot(request_.headers, this._userAgent, this._disableSdkUserAgentInsights, 'a', params.authType, UserAgent.credentialSnapshotType(credentialModel), UserAgent.credentialModelPath(credentialModel));
         _lastRequest = request_;
         let response_ = await $dara.doAction(request_, _runtime);
         _lastResponse = response_;
@@ -1749,7 +1785,7 @@ export default class Client {
           request_.headers = {
             host: urlHost,
             date: OpenApiUtil.getDateUTCString(),
-            'user-agent': OpenApiUtil.getUserAgent(this._userAgent),
+            'user-agent': UserAgent.getUserAgentValue(this._userAgent, this._disableSdkUserAgentInsights),
             'content-type': `multipart/form-data; boundary=${boundary}`,
           };
           if (_runtime.retryOptions && _runtime.retryOptions.retryable) {
@@ -1771,6 +1807,7 @@ export default class Client {
           } else {
             request_.body = $dara.Form.toFileForm(form, boundary);
           }
+          UserAgent.applyUserAgent(request_.headers, UserAgent.getUserAgentValue(this._userAgent, this._disableSdkUserAgentInsights), this._userAgent, this._disableSdkUserAgentInsights, 'a', this._credential, 'Anonymous');
           _lastRequest = request_;
           let response_ = await $dara.doAction(request_, _runtime);
           _lastResponse = response_;

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 # This file is auto-generated, don't edit it. Thanks.
 from __future__ import annotations
+from typing import Dict
 from darabonba.model import DaraModel 
 from alibabacloud_credentials.client import Client 
 from alibabacloud_tea_openapi import utils_models as main_models 
@@ -49,6 +50,7 @@ class Config(DaraModel):
         tls_min_version: str = None,
         ipv4_only: bool = None,
         oss_private_url: str = None,
+        disable_sdk_user_agent_insights: bool = None,
     ):
         # accesskey id
         self.access_key_id = access_key_id
@@ -84,6 +86,8 @@ class Config(DaraModel):
         self.network = network
         # user agent
         self.user_agent = user_agent
+        # disable SDK-side User-Agent insights: skip the SDK default UA environment detection and acua/acuc generation, keeping the legacy User-Agent prefix and appending user_agent verbatim
+        self.disable_sdk_user_agent_insights = disable_sdk_user_agent_insights
         # suffix for endpoint
         self.suffix = suffix
         # domain suffix used by generated POP endpoints
@@ -165,6 +169,8 @@ class Config(DaraModel):
             result['network'] = self.network
         if self.user_agent is not None:
             result['userAgent'] = self.user_agent
+        if self.disable_sdk_user_agent_insights is not None:
+            result['disableSdkUserAgentInsights'] = self.disable_sdk_user_agent_insights
         if self.suffix is not None:
             result['suffix'] = self.suffix
         if self.endpoint_suffix is not None:
@@ -246,6 +252,8 @@ class Config(DaraModel):
             self.network = m.get('network')
         if m.get('userAgent') is not None:
             self.user_agent = m.get('userAgent')
+        if m.get('disableSdkUserAgentInsights') is not None:
+            self.disable_sdk_user_agent_insights = m.get('disableSdkUserAgentInsights')
         if m.get('suffix') is not None:
             self.suffix = m.get('suffix')
         if m.get('endpointSuffix') is not None:

@@ -17,6 +17,7 @@ use AlibabaCloud\Dara\Models\RuntimeOptions;
 use AlibabaCloud\Dara\RetryPolicy\RetryPolicyContext;
 use AlibabaCloud\Dara\Request;
 use Darabonba\OpenApi\Utils;
+use Darabonba\OpenApi\Internal\UseragentClient;
 use AlibabaCloud\Dara\Util\FormUtil;
 use AlibabaCloud\Dara\Util\StreamUtil;
 use Darabonba\OpenApi\Exceptions\ThrottlingException;
@@ -203,6 +204,11 @@ class OpenApiClient
   protected $_disableHttp2;
 
   /**
+   * @var boolean
+   */
+  protected $_disableSdkUserAgentInsights;
+
+  /**
    * @var RetryOptions
    */
   protected $_retryOptions;
@@ -299,6 +305,7 @@ class OpenApiClient
     $this->_cert = $config->cert;
     $this->_ca = $config->ca;
     $this->_disableHttp2 = $config->disableHttp2;
+    $this->_disableSdkUserAgentInsights = $config->disableSdkUserAgentInsights;
     $this->_retryOptions = $config->retryOptions;
     $this->_tlsMinVersion = $config->tlsMinVersion;
     $this->_ipv4Only = $config->ipv4Only;
@@ -409,14 +416,12 @@ class OpenApiClient
             'host' => $this->endpointForRequest($request),
             'x-acs-version' => $version,
             'x-acs-action' => $action,
-            'user-agent' => Utils::getUserAgent($this->_userAgent),
           ], $globalHeaders, $extendsHeaders, $request->headers);
         } else {
           $_request->headers = Dara::merge([
             'host' => $this->endpointForRequest($request),
             'x-acs-version' => $version,
             'x-acs-action' => $action,
-            'user-agent' => Utils::getUserAgent($this->_userAgent),
           ], $globalHeaders, $extendsHeaders, $request->headers, $headers);
         }
 
@@ -471,6 +476,7 @@ class OpenApiClient
           }
         }
 
+        UseragentClient::applyUserAgentForAuthTypeWithSnapshot($_request->headers, $this->_userAgent, $this->_disableSdkUserAgentInsights, 'a', $authType, UseragentClient::credentialSnapshotType(isset($credentialModel) ? $credentialModel : null), UseragentClient::credentialModelPath(isset($credentialModel) ? $credentialModel : null));
         $_lastRequest = $_request;
         $_response = Dara::send($_request, $_runtime);
         $_lastResponse = $_response;
@@ -674,7 +680,6 @@ class OpenApiClient
           'x-acs-signature-version' => '1.0',
           'x-acs-version' => $version,
           'x-acs-action' => $action,
-          'user-agent' => Utils::getUserAgent($this->_userAgent),
         ], $globalHeaders, $extendsHeaders, $request->headers);
         Utils::applyRetryHeaders($_request->headers, $_retryAttempts, $_backoffTime);
         if (!is_null($request->body)) {
@@ -722,6 +727,7 @@ class OpenApiClient
           }
         }
 
+        UseragentClient::applyUserAgentForAuthTypeWithSnapshot($_request->headers, $this->_userAgent, $this->_disableSdkUserAgentInsights, 'a', $authType, UseragentClient::credentialSnapshotType(isset($credentialModel) ? $credentialModel : null), UseragentClient::credentialModelPath(isset($credentialModel) ? $credentialModel : null));
         $_lastRequest = $_request;
         $_response = Dara::send($_request, $_runtime);
         $_lastResponse = $_response;
@@ -932,7 +938,6 @@ class OpenApiClient
           'x-acs-signature-version' => '1.0',
           'x-acs-version' => $version,
           'x-acs-action' => $action,
-          'user-agent' => Utils::getUserAgent($this->_userAgent),
         ], $globalHeaders, $extendsHeaders, $request->headers);
         Utils::applyRetryHeaders($_request->headers, $_retryAttempts, $_backoffTime);
         if (!is_null($request->body)) {
@@ -981,6 +986,7 @@ class OpenApiClient
           }
         }
 
+        UseragentClient::applyUserAgentForAuthTypeWithSnapshot($_request->headers, $this->_userAgent, $this->_disableSdkUserAgentInsights, 'a', $authType, UseragentClient::credentialSnapshotType(isset($credentialModel) ? $credentialModel : null), UseragentClient::credentialModelPath(isset($credentialModel) ? $credentialModel : null));
         $_lastRequest = $_request;
         $_response = Dara::send($_request, $_runtime);
         $_lastResponse = $_response;
@@ -1222,7 +1228,6 @@ class OpenApiClient
           'host' => $this->endpointForRequest($request),
           'x-acs-version' => $params->version,
           'x-acs-action' => $params->action,
-          'user-agent' => Utils::getUserAgent($this->_userAgent),
           'x-acs-date' => Utils::getTimestamp(),
           'x-acs-signature-nonce' => Utils::getNonce(),
           'accept' => 'application/json',
@@ -1306,6 +1311,8 @@ class OpenApiClient
             @$_request->query['Format'] = 'json';
           }
         }
+
+        UseragentClient::applyUserAgentForAuthTypeWithSnapshot($_request->headers, $this->_userAgent, $this->_disableSdkUserAgentInsights, 'a', $params->authType, UseragentClient::credentialSnapshotType(isset($credentialModel) ? $credentialModel : null), UseragentClient::credentialModelPath(isset($credentialModel) ? $credentialModel : null));
 
         $_lastRequest = $_request;
         if ($isWebSocket) {
@@ -1515,8 +1522,24 @@ class OpenApiClient
           }
         }
 
+        // The SPI signing point asks the credential for material while
+        // signing. Freeze this request's acquisition so the signed material
+        // and the reported cp come from the same snapshot.
+        $uaCredential = UseragentClient::credentialSnapshot($this->_credential, $params->authType);
+        $uaCredentialType = null;
+        $uaCredentialPath = null;
+        if ($params->authType === 'Anonymous') {
+          $uaCredentialType = 'anonymous';
+        } elseif (is_object($uaCredential) && method_exists($uaCredential, 'getCredential')) {
+          $uaModel = $uaCredential->getCredential();
+          $uaCredentialType = UseragentClient::credentialSnapshotType($uaModel);
+          $uaCredentialPath = UseragentClient::credentialModelPath($uaModel);
+        }
+        $uaHeaders = Dara::merge([], $globalHeaders, $extendsHeaders, $request->headers, $headers);
+        UseragentClient::applyUserAgentForAuthTypeWithSnapshot($uaHeaders, $this->_userAgent,
+          $this->_disableSdkUserAgentInsights, 'a', $params->authType, $uaCredentialType, $uaCredentialPath);
         $requestContext = new \Darabonba\GatewaySpi\Models\InterceptorContext\request([
-          'headers' => Dara::merge([], $globalHeaders, $extendsHeaders, $request->headers, $headers),
+          'headers' => $uaHeaders,
           'query' => Dara::merge([], $globalQueries, $extendsQueries, $request->query),
           'body' => $request->body,
           'stream' => $request->stream,
@@ -1531,10 +1554,10 @@ class OpenApiClient
           'bodyType' => $params->bodyType,
           'reqBodyType' => $params->reqBodyType,
           'style' => $params->style,
-          'credential' => $this->_credential,
+          'credential' => $uaCredential,
           'signatureVersion' => $this->_signatureVersion,
           'signatureAlgorithm' => $this->_signatureAlgorithm,
-          'userAgent' => Utils::getUserAgent($this->_userAgent),
+          'userAgent' => $uaHeaders['user-agent'],
         ]);
         $configurationContext = new configuration([
           'regionId' => $this->_regionId,
@@ -1654,7 +1677,6 @@ class OpenApiClient
       'host' => $this->endpointForRequest($request),
       'x-acs-version' => $params->version,
       'x-acs-action' => $params->action,
-      'user-agent' => Utils::getUserAgent($this->_userAgent),
       'x-acs-date' => Utils::getTimestamp(),
       'x-acs-signature-nonce' => Utils::getNonce(),
       'accept' => 'application/json',
@@ -1721,6 +1743,7 @@ class OpenApiClient
       }
     }
 
+    UseragentClient::applyUserAgentForAuthTypeWithSnapshot($_request->headers, $this->_userAgent, $this->_disableSdkUserAgentInsights, 'a', $params->authType, UseragentClient::credentialSnapshotType(isset($credentialModel) ? $credentialModel : null), UseragentClient::credentialModelPath(isset($credentialModel) ? $credentialModel : null));
     $_runtime['stream'] = true;
     $_response = Dara::send($_request, $_runtime);
 
@@ -1841,10 +1864,11 @@ class OpenApiClient
         $_request->headers = [
           'host' => $urlHost,
           'date' => Utils::getDateUTCString(),
-          'user-agent' => Utils::getUserAgent($this->_userAgent),
           'content-type' => 'multipart/form-data; boundary=' . $boundary . '',
         ];
         $_request->body = FormUtil::toFileForm($form, $boundary);
+        UseragentClient::applyUserAgentForAuthTypeWithSnapshot($_request->headers, $this->_userAgent,
+          $this->_disableSdkUserAgentInsights, 'n', null, null, null);
         $_lastRequest = $_request;
         $_response = Dara::send($_request, $_runtime);
         $_lastResponse = $_response;

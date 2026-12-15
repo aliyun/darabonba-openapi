@@ -1,7 +1,7 @@
 Pod::Spec.new do |spec|
 
   spec.name         = "AlibabacloudOpenApi"
-  spec.version      = "1.1.2"
+  spec.version      = "1.1.3"
   spec.license      = "Apache 2.0"
   spec.summary      = "Alibaba Cloud openapi SDK Library for Swift(5.6)"
   spec.homepage     = "https://github.com/alibabacloud-sdk-swift/darabonba-openapi" 
@@ -21,7 +21,7 @@ Pod::Spec.new do |spec|
   spec.dependency 'TeaUtils',  '~> 1.1.1'
   spec.dependency 'AlibabaCloudCredentials',  '~> 1.0.3'
   spec.dependency 'AlibabaCloudOpenApiUtil',  '~> 1.0.3'
-  spec.dependency 'AlibabacloudGatewaySPI',  '~> 0.0.3'
+  spec.dependency 'AlibabacloudGatewaySPI',  '~> 0.0.4'
   spec.dependency 'DarabonbaXML',  '~> 1.0.4'
   spec.dependency 'TeaFileForm',  '~> 1.0.4'
 

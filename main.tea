@@ -3,6 +3,7 @@
  */
 
 import './utils' OpenApiUtil;
+import './internal/useragent' UserAgent;
 import './websocketUtils' webSocketUtils;
 import Credential;
 import SPI;
@@ -23,6 +24,7 @@ type @regionId = string
 type @protocol = string
 type @method = string
 type @userAgent = string
+type @disableSdkUserAgentInsights = boolean
 type @endpointRule = string
 type @endpointMap = map[string]string
 type @suffix = string
@@ -121,6 +123,7 @@ init(config: OpenApiUtil.Config) {
   } else {
     @userAgent = config.userAgent;
   }
+  @disableSdkUserAgentInsights = config.disableSdkUserAgentInsights;
   if ($isNull(config.endpointSuffix) || config.endpointSuffix == '') {
     @endpointSuffix = $Env.get('ALIBABA_CLOUD_ENDPOINT_SUFFIX');
   } else {
@@ -211,7 +214,6 @@ api doRPCRequest(action: string, version: string, protocol: string, method: stri
       host = @endpoint,
       x-acs-version = version,
       x-acs-action = action,
-      user-agent = OpenApiUtil.getUserAgent(@userAgent),
       ...globalHeaders,
       ...extendsHeaders,
       ...request.headers
@@ -221,7 +223,6 @@ api doRPCRequest(action: string, version: string, protocol: string, method: stri
       host = @endpoint,
       x-acs-version = version,
       x-acs-action = action,
-      user-agent = OpenApiUtil.getUserAgent(@userAgent),
       ...globalHeaders,
       ...extendsHeaders,
       ...request.headers,
@@ -237,6 +238,7 @@ api doRPCRequest(action: string, version: string, protocol: string, method: stri
   }
 
 
+  var uaCredentialModel : any = null;
   if (authType != 'Anonymous') {
     if ($isNull(@credential)) {
       throw new Client{
@@ -249,6 +251,7 @@ api doRPCRequest(action: string, version: string, protocol: string, method: stri
       __request.headers.x-acs-credentials-provider = credentialModel.providerName;
     }
     var credentialType = credentialModel.type;
+    uaCredentialModel = credentialModel;
     if (credentialType == 'bearer') {
       var bearerToken = credentialModel.bearerToken;
       __request.query.BearerToken = bearerToken;
@@ -277,6 +280,7 @@ api doRPCRequest(action: string, version: string, protocol: string, method: stri
       __request.query.Signature = OpenApiUtil.getRPCSignature(signedParam, __request.method, accessKeySecret);
     }
   }
+  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel));
 } returns {
   if ((__response.statusCode >= 400) && (__response.statusCode < 600)) {
     var _res = $Stream.readAsJSON(__response.body);
@@ -429,7 +433,6 @@ api doROARequest(action: string, version: string, protocol: string, method: stri
     x-acs-signature-version = '1.0',
     x-acs-version = version,
     x-acs-action = action,
-    user-agent = OpenApiUtil.getUserAgent(@userAgent),
     ...globalHeaders,
     ...extendsHeaders,
     ...request.headers
@@ -451,6 +454,7 @@ api doROARequest(action: string, version: string, protocol: string, method: stri
     };
   }
 
+  var uaCredentialModel : any = null;
   if (authType != 'Anonymous') {
     if ($isNull(@credential)) {
       throw new Client{
@@ -463,6 +467,7 @@ api doROARequest(action: string, version: string, protocol: string, method: stri
       __request.headers.x-acs-credentials-provider = credentialModel.providerName;
     }
     var credentialType = credentialModel.type;
+    uaCredentialModel = credentialModel;
     if (credentialType == 'bearer') {
       var bearerToken = credentialModel.bearerToken;
       __request.headers.x-acs-bearer-token = bearerToken;
@@ -483,6 +488,7 @@ api doROARequest(action: string, version: string, protocol: string, method: stri
       __request.headers.authorization = `acs ${accessKeyId}:${OpenApiUtil.getROASignature(stringToSign, accessKeySecret)}`;
     }
   }
+  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel));
 } returns {
   if (__response.statusCode == 204) {
     return {
@@ -640,7 +646,6 @@ api doROARequestWithForm(action: string, version: string, protocol: string, meth
     x-acs-signature-version = '1.0',
     x-acs-version = version,
     x-acs-action = action,
-    user-agent = OpenApiUtil.getUserAgent(@userAgent),
     ...globalHeaders,
     ...extendsHeaders,
     ...request.headers
@@ -664,6 +669,7 @@ api doROARequestWithForm(action: string, version: string, protocol: string, meth
     };
   }
 
+  var uaCredentialModel : any = null;
   if (authType != 'Anonymous') {
     if ($isNull(@credential)) {
       throw new Client{
@@ -676,6 +682,7 @@ api doROARequestWithForm(action: string, version: string, protocol: string, meth
       __request.headers.x-acs-credentials-provider = credentialModel.providerName;
     }
     var credentialType = credentialModel.type;
+    uaCredentialModel = credentialModel;
     if (credentialType == 'bearer') {
       var bearerToken = credentialModel.bearerToken;
       __request.headers.x-acs-bearer-token = bearerToken;
@@ -695,6 +702,7 @@ api doROARequestWithForm(action: string, version: string, protocol: string, meth
       __request.headers.authorization = `acs ${accessKeyId}:${OpenApiUtil.getROASignature(stringToSign, accessKeySecret)}`;
     }
   }
+  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel));
 } returns {
   if (__response.statusCode == 204) {
     return {
@@ -875,7 +883,6 @@ api doRequest(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, r
     host = @endpoint,
     x-acs-version = params.version,
     x-acs-action = params.action,
-    user-agent = OpenApiUtil.getUserAgent(@userAgent),
     x-acs-date= OpenApiUtil.getTimestamp(),
     x-acs-signature-nonce = OpenApiUtil.getNonce(),
     accept = 'application/json',
@@ -924,6 +931,7 @@ api doRequest(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, r
 
   __request.headers.x-acs-content-sha256 = hashedRequestPayload.toHex();
 
+  var uaCredentialModel : any = null;
   if (params.authType != 'Anonymous') {
     if ($isNull(@credential)) {
       throw new Client{
@@ -936,6 +944,7 @@ api doRequest(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, r
       __request.headers.x-acs-credentials-provider = credentialModel.providerName;
     }
     var authType = credentialModel.type;
+    uaCredentialModel = credentialModel;
     if (authType == 'bearer') {
       var bearerToken = credentialModel.bearerToken;
       __request.headers.x-acs-bearer-token = bearerToken;
@@ -963,6 +972,7 @@ api doRequest(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, r
       __request.query.Format = 'json';
     }
   }
+  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', params.authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel));
 } returns {
   if ((__response.statusCode >= 400) && (__response.statusCode < 600)) {
     var err : map[string]any = {};
@@ -1112,13 +1122,16 @@ api execute(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, run
       extendsQueries = extendsParameters.queries;
     }
   }
+  var mergedHeaders = {
+    ...globalHeaders,
+    ...extendsHeaders,
+    ...request.headers,
+    ...headers
+  };
+  var uaCredential : Credential = UserAgent.credentialSnapshot(@credential, params.authType);
+  UserAgent.applyUserAgentForAuthTypeWithSnapshot(mergedHeaders, @userAgent, @disableSdkUserAgentInsights, 'a', params.authType, UserAgent.credentialSnapshotType(uaCredential), UserAgent.credentialModelPath(uaCredential));
   var requestContext = new SPI.InterceptorContext.request{
-    headers = {
-      ...globalHeaders,
-      ...extendsHeaders,
-      ...request.headers,
-      ...headers
-    },
+    headers = mergedHeaders,
     query = {
       ...globalQueries,
       ...extendsQueries,
@@ -1137,10 +1150,10 @@ api execute(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, run
     bodyType = params.bodyType,
     reqBodyType = params.reqBodyType,
     style = params.style,
-    credential = @credential,
+    credential = uaCredential,
     signatureVersion = @signatureVersion,
     signatureAlgorithm = @signatureAlgorithm,
-    userAgent = OpenApiUtil.getUserAgent(@userAgent)
+    userAgent = mergedHeaders['user-agent']
   };
   var configurationContext = new SPI.InterceptorContext.configuration{
     regionId = @regionId,
@@ -1264,7 +1277,6 @@ api callSSEApi(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, 
     host = @endpoint,
     x-acs-version = params.version,
     x-acs-action = params.action,
-    user-agent = OpenApiUtil.getUserAgent(@userAgent),
     x-acs-date= OpenApiUtil.getTimestamp(),
     x-acs-signature-nonce = OpenApiUtil.getNonce(),
     accept = 'application/json',
@@ -1313,12 +1325,14 @@ api callSSEApi(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, 
 
   __request.headers.x-acs-content-sha256 = hashedRequestPayload.toHex();
 
+  var uaCredentialModel : any = null;
   if (params.authType != 'Anonymous') {
     var credentialModel = @credential.getCredential();
     if (!$isNull(credentialModel.providerName)) {
       __request.headers.x-acs-credentials-provider = credentialModel.providerName;
     }
     var authType = credentialModel.type;
+    uaCredentialModel = credentialModel;
     if (authType == 'bearer') {
       var bearerToken = credentialModel.bearerToken;
       __request.headers.x-acs-bearer-token = bearerToken;
@@ -1337,6 +1351,7 @@ api callSSEApi(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, 
       __request.headers.Authorization = OpenApiUtil.getAuthorization(__request, signatureAlgorithm, hashedRequestPayload.toHex(), accessKeyId, accessKeySecret);
     }
   }
+  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', params.authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel));
 } returns {
   if ((__response.statusCode >= 400) && (__response.statusCode < 600)) {
     var err : map[string]any = {};
@@ -1531,7 +1546,7 @@ api postOSSObjectWithURL(ossPrivateUrl: string, bucketName: string, form: object
   __request.headers = {
     host = urlHost,
     date = OpenApiUtil.getDateUTCString(),
-    user-agent = OpenApiUtil.getUserAgent(@userAgent),
+    user-agent = UserAgent.getUserAgentValue(@userAgent, @disableSdkUserAgentInsights),
     content-type = `multipart/form-data; boundary=${boundary}`
   };
   __request.body = $Form.toFileForm(form, boundary);

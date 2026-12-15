@@ -149,6 +149,8 @@ namespace OpenApi
 
       bool _disableHttp2;
 
+      bool _disableSdkUserAgentInsights;
+
       Darabonba::Policy::RetryOptions _retryOptions;
 
       string _tlsMinVersion;

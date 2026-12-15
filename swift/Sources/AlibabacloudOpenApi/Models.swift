@@ -111,6 +111,8 @@ public class Config : Tea.TeaModel {
 
     public var disableHttp2: Bool?
 
+    public var disableSdkUserAgentInsights: Bool?
+
     public var tlsMinVersion: String?
 
     public override init() {
@@ -224,6 +226,9 @@ public class Config : Tea.TeaModel {
         if self.disableHttp2 != nil {
             map["disableHttp2"] = self.disableHttp2!
         }
+        if self.disableSdkUserAgentInsights != nil {
+            map["disableSdkUserAgentInsights"] = self.disableSdkUserAgentInsights!
+        }
         if self.tlsMinVersion != nil {
             map["tlsMinVersion"] = self.tlsMinVersion!
         }
@@ -329,6 +334,9 @@ public class Config : Tea.TeaModel {
         }
         if let value = dict["disableHttp2"] as? Bool {
             self.disableHttp2 = value
+        }
+        if let value = dict["disableSdkUserAgentInsights"] as? Bool {
+            self.disableSdkUserAgentInsights = value
         }
         if let value = dict["tlsMinVersion"] as? String {
             self.tlsMinVersion = value

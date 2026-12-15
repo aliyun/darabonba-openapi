@@ -1,22 +1,175 @@
+using AlibabaCloud.OpenApiClient.Internal;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using AlibabaCloud.OpenApiClient;
 using AlibabaCloud.OpenApiClient.Exceptions;
 using AlibabaCloud.OpenApiClient.Models;
 using Darabonba.Models;
 using OpenApiClientUnitTests.Mock;
 using Xunit;
+using TeaRuntimeOptions = AlibabaCloud.TeaUtil.Models.RuntimeOptions;
 
 namespace OpenApiClientUnitTests
 {
     public class ClientTest
     {
+        private static readonly string Block =
+            " " + UseragentClient.UserAgentAcuaPrefix + " (" + UseragentClient.FormatUserAgentFields(UseragentClient.OfficialUserAgentFields("n", "sts", "static_sts", "p,t")) + ")";
         private const string RequestId = "A45EE076-334D-5012-9746-A8F828D20FD4";
         private const string InvalidCredentialsMessage =
             "Please set up the credentials correctly. If you are setting them through environment variables, please ensure that ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET are set correctly. See https://help.aliyun.com/zh/sdk/developer-reference/configure-the-alibaba-cloud-accesskey-environment-variable-on-linux-macos-and-windows-systems for more details.";
+
+        [Fact]
+        public void TestUserAgentDefaultGeneratesInsights()
+        {
+            using (var server = new MockHttpServer())
+            {
+                var config = TestFixtures.CreateConfig();
+                config.Protocol = "HTTP";
+                config.SignatureAlgorithm = "v2";
+                config.Endpoint = server.Endpoint;
+                config.UserAgent = "example";
+                var runtime = TestFixtures.CreateRuntimeOptions();
+                var client = new TestClient(config);
+                var request = TestFixtures.CreateOpenApiRequest();
+                var parameters = new Params
+                {
+                    Action = "TestAPI",
+                    Version = "2022-06-01",
+                    Protocol = "HTTPS",
+                    Pathname = "/",
+                    Method = "POST",
+                    AuthType = "AK",
+                    Style = "RPC",
+                    ReqBodyType = "formData",
+                    BodyType = "json"
+                };
+
+                var result = client.CallApi(parameters, request, runtime);
+                var headers = TestFixtures.GetHeaders(result);
+                var wire = TestFixtures.GetHeader(headers, "user-agent");
+                Assert.Equal(Utils.GetUserAgent("") + Block + " acuc/0.1 (example)", wire);
+            }
+        }
+
+        [Fact]
+        public void TestUserAgentDirectConfigAccessKeyReportsCredentialPath()
+        {
+            using (var server = new MockHttpServer())
+            {
+                var config = TestFixtures.CreateConfig();
+                config.Protocol = "HTTP";
+                config.Endpoint = server.Endpoint;
+                config.SecurityToken = null;
+                config.Type = null;
+                config.UserAgent = "example";
+                var runtime = TestFixtures.CreateRuntimeOptions();
+                var client = new TestClient(config);
+                var request = TestFixtures.CreateOpenApiRequest();
+                var parameters = new Params
+                {
+                    Action = "TestAPI",
+                    Version = "2022-06-01",
+                    Protocol = "HTTPS",
+                    Pathname = "/",
+                    Method = "POST",
+                    AuthType = "AK",
+                    Style = "RPC",
+                    ReqBodyType = "formData",
+                    BodyType = "json"
+                };
+
+                var result = client.CallApi(parameters, request, runtime);
+                var wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.True(wire.Contains(";ac=n;cp=u,a;") || wire.Contains(";ac=n;cp=p,a;"), wire);
+                Assert.Contains("acuc/0.1 (example)", wire);
+                Assert.DoesNotContain("static_ak", wire);
+            }
+        }
+
+        [Fact]
+        public async Task LegacyCallApiOverloadsForwardRuntimeHeaders()
+        {
+            using (var server = new MockHttpServer())
+            {
+                var config = new Config { Protocol = "HTTP", Endpoint = server.Endpoint };
+                var client = new AlibabaCloud.OpenApiClient.Client(config);
+                Func<Params, OpenApiRequest, TeaRuntimeOptions, Dictionary<string, object>> call = client.CallApi;
+                Func<Params, OpenApiRequest, TeaRuntimeOptions, Task<Dictionary<string, object>>> callAsync = client.CallApiAsync;
+                var runtime = new TeaRuntimeOptions
+                {
+                    ExtendsParameters = new AlibabaCloud.TeaUtil.Models.ExtendsParameters
+                    {
+                        Headers = new Dictionary<string, string> { { "x-legacy-runtime", "forwarded" } }
+                    }
+                };
+                var parameters = new Params
+                {
+                    Action = "TestAPI", Version = "2022-06-01", Pathname = "/", Method = "GET",
+                    Protocol = "HTTP", AuthType = "Anonymous", Style = "RPC", BodyType = "json"
+                };
+                var request = new OpenApiRequest();
+                var syncResult = call(parameters, request, runtime);
+                var asyncResult = await callAsync(parameters, request, runtime);
+                Assert.Equal("forwarded", TestFixtures.GetHeader(TestFixtures.GetHeaders(syncResult), "x-legacy-runtime"));
+                Assert.Equal("forwarded", TestFixtures.GetHeader(TestFixtures.GetHeaders(asyncResult), "x-legacy-runtime"));
+            }
+        }
+
+        [Fact]
+        public void TestUserAgentDisableSwitchSendsVerbatim()
+        {
+            using (var server = new MockHttpServer())
+            {
+                var config = TestFixtures.CreateConfig();
+                config.Protocol = "HTTP";
+                config.SignatureAlgorithm = "v2";
+                config.Endpoint = server.Endpoint;
+                config.UserAgent = "CLI/demo acua/1.0.0 (l=Go) acuc/1.0 (example)";
+                config.DisableSdkUserAgentInsights = true;
+                var runtime = TestFixtures.CreateRuntimeOptions();
+                var client = new TestClient(config);
+                var request = TestFixtures.CreateOpenApiRequest();
+                var parameters = new Params
+                {
+                    Action = "TestAPI",
+                    Version = "2022-06-01",
+                    Protocol = "HTTPS",
+                    Pathname = "/",
+                    Method = "POST",
+                    AuthType = "AK",
+                    Style = "RPC",
+                    ReqBodyType = "formData",
+                    BodyType = "json"
+                };
+
+                var result = client.CallApi(parameters, request, runtime);
+                var headers = TestFixtures.GetHeaders(result);
+                Assert.Equal(Utils.GetUserAgent("CLI/demo acua/1.0.0 (l=Go) acuc/1.0 (example)"),
+                    TestFixtures.GetHeader(headers, "user-agent"));
+
+                var callerRequest = TestFixtures.CreateOpenApiRequest();
+                callerRequest.Headers["user-agent"] = "request-caller";
+                var callerResult = client.CallApi(parameters, callerRequest, runtime);
+                var callerHeaders = TestFixtures.GetHeaders(callerResult);
+                Assert.Equal(Utils.GetUserAgent("request-caller"),
+                    TestFixtures.GetHeader(callerHeaders, "user-agent"));
+            }
+        }
+
+        [Fact]
+        public void TestConfigExposesInsightsSwitchNotOfficialFields()
+        {
+            Assert.Null(typeof(Config).GetProperty("OfficialUserAgentFields"));
+            Assert.Null(typeof(Config).GetProperty("DisableUserAgentConcat"));
+            var config = new Config { DisableSdkUserAgentInsights = true };
+            Assert.True(config.DisableSdkUserAgentInsights);
+        }
 
         [Fact]
         public void TestCallApiForRPCWithV2Sign_AK_Form()
@@ -53,7 +206,7 @@ namespace OpenApiClientUnitTests
                 Assert.Contains("Signature=", headers["raw-query"]);
                 Assert.Contains("SignatureNonce=", headers["raw-query"]);
                 Assert.Contains("Timestamp=", headers["raw-query"]);
-                Assert.Contains("TeaDSL/2 config.userAgent", TestFixtures.GetHeader(headers, "user-agent"));
+                Assert.Contains("acuc/0.1 (config.userAgent)", TestFixtures.GetHeader(headers, "user-agent"));
                 Assert.Equal("global-value", TestFixtures.GetHeader(headers, "global-key"));
                 Assert.Equal("2022-06-01", TestFixtures.GetHeader(headers, "x-acs-version"));
                 Assert.Equal("TestAPI", TestFixtures.GetHeader(headers, "x-acs-action"));
@@ -119,7 +272,7 @@ namespace OpenApiClientUnitTests
                     "extends-key=extends-value", "global-query=global-value", "key1=value", "key2=1", "key3=True");
                 Assert.Contains("SignatureNonce=", headers["raw-query"]);
                 Assert.Contains("Timestamp=", headers["raw-query"]);
-                Assert.Contains("TeaDSL/2 config.userAgent", TestFixtures.GetHeader(headers, "user-agent"));
+                Assert.Contains("acuc/0.1 (config.userAgent)", TestFixtures.GetHeader(headers, "user-agent"));
                 Assert.Equal("global-value", TestFixtures.GetHeader(headers, "global-key"));
                 Assert.Equal("extends-value", TestFixtures.GetHeader(headers, "extends-key"));
                 Assert.Equal(RequestId, TestFixtures.GetHeader(headers, "x-acs-request-id"));
@@ -163,7 +316,7 @@ namespace OpenApiClientUnitTests
                 Assert.Equal("key1=value&key2=1&key3=True", headers["raw-body"]);
                 TestFixtures.AssertQueryContains(headers["raw-query"],
                     "extends-key=extends-value", "global-query=global-value", "key1=value", "key2=1", "key3=True");
-                Assert.Contains("TeaDSL/2 config.userAgent", TestFixtures.GetHeader(headers, "user-agent"));
+                Assert.Contains("acuc/0.1 (config.userAgent)", TestFixtures.GetHeader(headers, "user-agent"));
                 Assert.Contains("acs ak:", TestFixtures.GetHeader(headers, "authorization"));
                 Assert.Equal("sdk", TestFixtures.GetHeader(headers, "for-test"));
                 Assert.Equal("application/json", TestFixtures.GetHeader(headers, "accept"));

@@ -9,7 +9,7 @@ else()
   FetchContent_Declare(
     _alibabacloud_credentials
     GIT_REPOSITORY https://github.com/aliyun/credentials-cpp.git
-    GIT_TAG master
+    GIT_TAG 0.1.2
     CMAKE_ARGS
       -DENABLE_UNIT_TESTS:BOOL="0")
 

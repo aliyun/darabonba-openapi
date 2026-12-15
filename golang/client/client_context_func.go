@@ -6,11 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/alibabacloud-go/darabonba-openapi/v2/internal/useragent"
 
 	spi "github.com/alibabacloud-go/alibabacloud-gateway-spi/client"
 	openapiutil "github.com/alibabacloud-go/darabonba-openapi/v2/utils"
 	websocketutils "github.com/alibabacloud-go/darabonba-openapi/v2/websocketUtils"
 	"github.com/alibabacloud-go/tea/dara"
+	credential "github.com/aliyun/credentials-go/credentials"
 )
 
 // Description:
@@ -133,7 +135,6 @@ func (client *Client) DoRPCRequestWithCtx(ctx context.Context, action *string, v
 				"host":          requestEndpoint,
 				"x-acs-version": version,
 				"x-acs-action":  action,
-				"user-agent":    openapiutil.GetUserAgent(client.UserAgent),
 			}, globalHeaders,
 				extendsHeaders,
 				request.Headers)
@@ -142,7 +143,6 @@ func (client *Client) DoRPCRequestWithCtx(ctx context.Context, action *string, v
 				"host":          requestEndpoint,
 				"x-acs-version": version,
 				"x-acs-action":  action,
-				"user-agent":    openapiutil.GetUserAgent(client.UserAgent),
 			}, globalHeaders,
 				extendsHeaders,
 				request.Headers,
@@ -157,6 +157,7 @@ func (client *Client) DoRPCRequestWithCtx(ctx context.Context, action *string, v
 			request_.Headers["content-type"] = dara.String("application/x-www-form-urlencoded")
 		}
 
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(authType) != "Anonymous" {
 			if dara.IsNil(client.Credential) {
 				_err = &ClientError{
@@ -181,6 +182,7 @@ func (client *Client) DoRPCRequestWithCtx(ctx context.Context, action *string, v
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -217,6 +219,7 @@ func (client *Client) DoRPCRequestWithCtx(ctx context.Context, action *string, v
 
 		}
 
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
 		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -354,7 +357,6 @@ func (client *Client) DoROARequestWithCtx(ctx context.Context, action *string, v
 			"x-acs-signature-version": dara.String("1.0"),
 			"x-acs-version":           version,
 			"x-acs-action":            action,
-			"user-agent":              openapiutil.GetUserAgent(client.UserAgent),
 		}, globalHeaders,
 			extendsHeaders,
 			request.Headers)
@@ -371,6 +373,7 @@ func (client *Client) DoROARequestWithCtx(ctx context.Context, action *string, v
 				request.Query)
 		}
 
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(authType) != "Anonymous" {
 			if dara.IsNil(client.Credential) {
 				_err = &ClientError{
@@ -395,6 +398,7 @@ func (client *Client) DoROARequestWithCtx(ctx context.Context, action *string, v
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -423,6 +427,7 @@ func (client *Client) DoROARequestWithCtx(ctx context.Context, action *string, v
 
 		}
 
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
 		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -560,7 +565,6 @@ func (client *Client) DoROAFormRequestWithCtx(ctx context.Context, action *strin
 			"x-acs-signature-version": dara.String("1.0"),
 			"x-acs-version":           version,
 			"x-acs-action":            action,
-			"user-agent":              openapiutil.GetUserAgent(client.UserAgent),
 		}, globalHeaders,
 			extendsHeaders,
 			request.Headers)
@@ -578,6 +582,7 @@ func (client *Client) DoROAFormRequestWithCtx(ctx context.Context, action *strin
 				request.Query)
 		}
 
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(authType) != "Anonymous" {
 			if dara.IsNil(client.Credential) {
 				_err = &ClientError{
@@ -602,6 +607,7 @@ func (client *Client) DoROAFormRequestWithCtx(ctx context.Context, action *strin
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -630,6 +636,7 @@ func (client *Client) DoROAFormRequestWithCtx(ctx context.Context, action *strin
 
 		}
 
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
 		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -820,7 +827,6 @@ func (client *Client) DoRequestWithCtx(ctx context.Context, params *openapiutil.
 			"host":                  requestEndpoint,
 			"x-acs-version":         params.Version,
 			"x-acs-action":          params.Action,
-			"user-agent":            openapiutil.GetUserAgent(client.UserAgent),
 			"x-acs-date":            openapiutil.GetTimestamp(),
 			"x-acs-signature-nonce": openapiutil.GetNonce(),
 			"accept":                dara.String("application/json"),
@@ -892,6 +898,7 @@ func (client *Client) DoRequestWithCtx(ctx context.Context, params *openapiutil.
 		}
 
 		request_.Headers["x-acs-content-sha256"] = dara.String(hex.EncodeToString(hashedRequestPayload))
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(params.AuthType) != "Anonymous" {
 			if dara.IsNil(client.Credential) {
 				_err = &ClientError{
@@ -916,6 +923,7 @@ func (client *Client) DoRequestWithCtx(ctx context.Context, params *openapiutil.
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -952,6 +960,7 @@ func (client *Client) DoRequestWithCtx(ctx context.Context, params *openapiutil.
 			}
 		}
 
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), params.AuthType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
 		if isWebSocket {
 			streamHandler := &websocketutils.StreamHandler{
 				UserHandler: wsHandler,
@@ -1117,14 +1126,27 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 
 		}
 
+		mergedHeaders := dara.Merge(globalHeaders,
+			extendsHeaders,
+			request.Headers,
+			headers)
+		uaCredential, _err := useragent.CredentialSnapshot(client.Credential, params.AuthType)
+		if _err != nil {
+			retriesAttempted++
+			retryPolicyContext = &dara.RetryPolicyContext{
+				RetriesAttempted: retriesAttempted,
+				HttpRequest:      request_,
+				HttpResponse:     response_,
+				Exception:        _err,
+			}
+			_resultErr = _err
+			continue
+		}
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(mergedHeaders, client.UserAgent, client.DisableSdkUserAgentInsights,
+			dara.String("n"), params.AuthType, useragent.CredentialSnapshotType(uaCredential), useragent.CredentialModelPath(uaCredential))
 		requestContext := &spi.InterceptorContextRequest{
-			Headers: dara.Merge(globalHeaders,
-				extendsHeaders,
-				request.Headers,
-				headers),
-			Query: dara.Merge(globalQueries,
-				extendsQueries,
-				request.Query),
+			Headers:            mergedHeaders,
+			Query:              dara.Merge(globalQueries, extendsQueries, request.Query),
 			Body:               request.Body,
 			Stream:             request.Stream,
 			HostMap:            request.HostMap,
@@ -1138,10 +1160,10 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 			BodyType:           params.BodyType,
 			ReqBodyType:        params.ReqBodyType,
 			Style:              params.Style,
-			Credential:         client.Credential,
+			Credential:         uaCredential,
 			SignatureVersion:   client.SignatureVersion,
 			SignatureAlgorithm: client.SignatureAlgorithm,
-			UserAgent:          openapiutil.GetUserAgent(client.UserAgent),
+			UserAgent:          mergedHeaders["user-agent"],
 		}
 		configurationContext := &spi.InterceptorContextConfiguration{
 			RegionId:     client.RegionId,
@@ -1192,6 +1214,7 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 		request_.Query = interceptorContext.Request.Query
 		request_.Body = interceptorContext.Request.Stream
 		request_.Headers = interceptorContext.Request.Headers
+
 		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -1321,7 +1344,6 @@ func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil
 			"host":                  requestEndpoint,
 			"x-acs-version":         params.Version,
 			"x-acs-action":          params.Action,
-			"user-agent":            openapiutil.GetUserAgent(client.UserAgent),
 			"x-acs-date":            openapiutil.GetTimestamp(),
 			"x-acs-signature-nonce": openapiutil.GetNonce(),
 			"accept":                dara.String("application/json"),
@@ -1393,6 +1415,7 @@ func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil
 		}
 
 		request_.Headers["x-acs-content-sha256"] = dara.String(hex.EncodeToString(hashedRequestPayload))
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(params.AuthType) != "Anonymous" {
 			credentialModel, _err := client.Credential.GetCredential()
 			if _err != nil {
@@ -1406,6 +1429,7 @@ func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -1432,6 +1456,7 @@ func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil
 
 		}
 
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), params.AuthType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
 		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
 			retriesAttempted++

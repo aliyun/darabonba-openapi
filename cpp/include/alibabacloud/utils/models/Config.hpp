@@ -2,6 +2,7 @@
 #ifndef ALIBABACLOUD_UTILS_MODELS_CONFIG_HPP_
 #define ALIBABACLOUD_UTILS_MODELS_CONFIG_HPP_
 #include <darabonba/Core.hpp>
+#include <map>
 #include <alibabacloud/credentials/Client.hpp>
 #include <alibabacloud/utils/models/GlobalParameters.hpp>
 #include <darabonba/policy/Retry.hpp>
@@ -38,6 +39,7 @@ namespace Models
       DARABONBA_PTR_TO_JSON(maxConnections, maxConnections_);
       DARABONBA_PTR_TO_JSON(network, network_);
       DARABONBA_PTR_TO_JSON(userAgent, userAgent_);
+      DARABONBA_PTR_TO_JSON(disableSdkUserAgentInsights, disableSdkUserAgentInsights_);
       DARABONBA_PTR_TO_JSON(suffix, suffix_);
       DARABONBA_PTR_TO_JSON(endpointSuffix, endpointSuffix_);
       DARABONBA_PTR_TO_JSON(socks5Proxy, socks5Proxy_);
@@ -75,6 +77,7 @@ namespace Models
       DARABONBA_PTR_FROM_JSON(maxConnections, maxConnections_);
       DARABONBA_PTR_FROM_JSON(network, network_);
       DARABONBA_PTR_FROM_JSON(userAgent, userAgent_);
+      DARABONBA_PTR_FROM_JSON(disableSdkUserAgentInsights, disableSdkUserAgentInsights_);
       DARABONBA_PTR_FROM_JSON(suffix, suffix_);
       DARABONBA_PTR_FROM_JSON(endpointSuffix, endpointSuffix_);
       DARABONBA_PTR_FROM_JSON(socks5Proxy, socks5Proxy_);
@@ -111,7 +114,7 @@ namespace Models
         && this->credential_ == nullptr && this->endpoint_ == nullptr && this->noProxy_ == nullptr && this->maxConnections_ == nullptr && this->network_ == nullptr
         && this->userAgent_ == nullptr && this->suffix_ == nullptr && this->endpointSuffix_ == nullptr && this->socks5Proxy_ == nullptr && this->socks5NetWork_ == nullptr && this->endpointType_ == nullptr
         && this->openPlatformEndpoint_ == nullptr && this->type_ == nullptr && this->signatureVersion_ == nullptr && this->signatureAlgorithm_ == nullptr && this->globalParameters_ == nullptr
-        && this->key_ == nullptr && this->cert_ == nullptr && this->ca_ == nullptr && this->disableHttp2_ == nullptr && this->retryOptions_ == nullptr
+        && this->key_ == nullptr && this->cert_ == nullptr && this->ca_ == nullptr && this->disableHttp2_ == nullptr && this->disableSdkUserAgentInsights_ == nullptr && this->retryOptions_ == nullptr
         && this->tlsMinVersion_ == nullptr && this->ipv4Only_ == nullptr; };
     // accessKeyId Field Functions 
     bool hasAccessKeyId() const { return this->accessKeyId_ != nullptr;};
@@ -237,6 +240,13 @@ namespace Models
     void deleteUserAgent() { this->userAgent_ = nullptr;};
     inline string getUserAgent() const { DARABONBA_PTR_GET_DEFAULT(userAgent_, "") };
     inline Config& setUserAgent(string userAgent) { DARABONBA_PTR_SET_VALUE(userAgent_, userAgent) };
+
+    // disableSdkUserAgentInsights Field Functions
+    bool hasDisableSdkUserAgentInsights() const { return this->disableSdkUserAgentInsights_ != nullptr;};
+    void deleteDisableSdkUserAgentInsights() { this->disableSdkUserAgentInsights_ = nullptr;};
+    inline bool getDisableSdkUserAgentInsights() const { DARABONBA_PTR_GET_DEFAULT(disableSdkUserAgentInsights_, false) };
+    inline Config& setDisableSdkUserAgentInsights(bool disableSdkUserAgentInsights) { DARABONBA_PTR_SET_VALUE(disableSdkUserAgentInsights_, disableSdkUserAgentInsights) };
+
 
 
     // suffix Field Functions 
@@ -406,6 +416,7 @@ namespace Models
     shared_ptr<string> network_ {};
     // user agent
     shared_ptr<string> userAgent_ {};
+    shared_ptr<bool> disableSdkUserAgentInsights_ {};
     // suffix for endpoint
     shared_ptr<string> suffix_ {};
     // domain suffix used by generated POP endpoints

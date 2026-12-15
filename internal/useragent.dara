@@ -1,0 +1,56 @@
+import Credential;
+
+/**
+ * Get the User-Agent value written to the request header.
+ *
+ * When disableSdkUserAgentInsights is true the SDK keeps its legacy default User-Agent
+ * prefix and appends the caller supplied userAgent verbatim, with no new detection,
+ * parsing, encoding, reordering or wrapping. Otherwise the SDK keeps its default prefix
+ * and appends an "acua/0.5.0 (k=v;...)" segment only when the internal official fields
+ * are non-empty (keys in ascending ASCII order, values escaped per the spec), followed by
+ * an optional "acuc/0.1 (userAgent)" segment when userAgent is non-empty. The acuc caller
+ * text encodes "%", "(", ")" and "\" as %25, %28, %29 and %5C, keeps other printable ASCII
+ * literal, and renders other characters as uppercase %HH of their UTF-8 bytes, exactly once.
+ * @param userAgent caller supplied user agent, escaped into the optional acuc segment
+ * @param disableSdkUserAgentInsights keep the legacy prefix and append the caller value verbatim
+ * @return the user agent value
+ */
+static function getUserAgentValue(userAgent: string, disableSdkUserAgentInsights: boolean): string;
+
+/**
+ * Credential type of the acquisition snapshot that signed this request. The
+ * value is read from the model acquired once for the request; a missing
+ * snapshot yields an empty type so cp keeps its fallback.
+ * @param credential credential model (or snapshot) acquired for this request
+ */
+static function credentialSnapshotType(credential: any): string;
+
+/**
+ * Credential path reported by the acquisition snapshot. Legacy providers that
+ * do not expose the field keep the type fallback for cp.
+ * @param credential credential model (or snapshot) acquired for this request
+ */
+static function credentialModelPath(credential: any): string;
+
+/**
+ * Freeze the credential acquisition used by this request so the SPI gateway
+ * signs with the same material the User-Agent reports. Anonymous requests keep
+ * the configured credential untouched and acquire nothing. An acquisition
+ * failure is thrown so the caller can retry or fail before the interceptor
+ * chain runs.
+ * @param credential credential configured on the client
+ * @param authType request auth type, e.g. Anonymous
+ */
+static async function credentialSnapshot(credential: Credential, authType: string) throws: Credential;
+
+/**
+ * Apply the request User-Agent after the signing credential was acquired, so cp
+ * and the signature come from the same acquisition. When
+ * disableSdkUserAgentInsights is true the legacy prefix and the caller supplied
+ * value are kept unchanged.
+ * @param asyncCall actual call form: 'n' synchronous, 'y' asynchronous. 'a' asks
+ *   the language runtime to derive it from the entry the caller actually invoked
+ *   (sync-only languages report n, async-only report y, dual-form languages
+ *   inspect the emitted sync/async entry).
+ */
+static function applyUserAgentForAuthTypeWithSnapshot(headers: map[string]string, userAgent: string, disableSdkUserAgentInsights: boolean, asyncCall: string, authType: string, credentialType: string, credentialPath: string): void;

@@ -4,6 +4,7 @@ namespace Darabonba\OpenApi\Tests;
 
 use Darabonba\OpenApi\OpenApiClient;
 use Darabonba\OpenApi\Utils;
+use Darabonba\OpenApi\Internal\UseragentClient;
 
 use Darabonba\OpenApi\Models\Config;
 use Darabonba\OpenApi\Models\Params;
@@ -39,10 +40,114 @@ class ExtraStubGateway extends \Darabonba\GatewaySpi\Client
 }
 
 /**
+ * Gateway stub that signs with the request credential, like the POP gateway,
+ * and forwards the SDK-supplied User-Agent.
+ */
+class SigningStubGateway extends \Darabonba\GatewaySpi\Client
+{
+    public $signed = [];
+
+    public function modifyConfiguration($context, $attributeMap)
+    {
+        $context->request->protocol = 'HTTP';
+        if ($context->request->headers === null) {
+            $context->request->headers = [];
+        }
+        $context->request->headers['host'] = $context->configuration->endpoint;
+    }
+
+    public function modifyRequest($context, $attributeMap)
+    {
+        if ($context->request->authType !== 'Anonymous') {
+            $this->signed[] = $context->request->credential->getCredential();
+        }
+        $context->request->headers['user-agent'] = $context->request->userAgent;
+    }
+
+    public function modifyResponse($context, $attributeMap)
+    {
+    }
+}
+
+/**
+ * Credential model carrying the path reported by one acquisition snapshot.
+ */
+class SnapshotCredentialModel
+{
+    public $accessKeyId = 'snapshot-ak';
+    public $accessKeySecret = 'snapshot-secret';
+    public $securityToken = 'snapshot-token';
+    public $bearerToken;
+    public $type = 'sts';
+    public $providerName;
+    public $credentialPath;
+
+    public function __construct($credentialPath, $providerName)
+    {
+        $this->credentialPath = $credentialPath;
+        $this->providerName = $providerName;
+    }
+}
+
+class CountingPackageCredential extends \AlibabaCloud\Credentials\Credential
+{
+    public $acquisitions = 0;
+
+    public function getCredential()
+    {
+        $this->acquisitions++;
+        return parent::getCredential();
+    }
+}
+
+/**
+ * Credential stub that counts how often the SDK acquires a snapshot.
+ */
+class CustomCredentialWithoutSnapshot
+{
+    public $name = 'custom-credential';
+}
+
+class CapturingCredentialGateway extends ExtraStubGateway
+{
+    public $credential = null;
+
+    public function modifyRequest($context, $attributeMap)
+    {
+        $this->credential = $context->request->credential;
+    }
+}
+
+class SnapshotCredential
+{
+    public $acquisitions = 0;
+
+    private $model;
+
+    public function __construct($credentialPath, $providerName)
+    {
+        $this->model = new SnapshotCredentialModel($credentialPath, $providerName);
+    }
+
+    public function getCredential()
+    {
+        $this->acquisitions++;
+        return $this->model;
+    }
+}
+
+/**
  * @internal
  */
 class OpenApiClientTest extends TestCase
 {
+    private function invokeUserAgentHelper($name)
+    {
+        $method = new \ReflectionMethod(UseragentClient::class, $name);
+        $method->setAccessible(true);
+        return $method->invokeArgs(null, array_slice(func_get_args(), 1));
+    }
+
 
     /**
      * @var resource
@@ -392,6 +497,442 @@ class OpenApiClientTest extends TestCase
         return $req;
     }
 
+    public function testUserAgentDefaultGeneratesInsights()
+    {
+        self::ensureMockServer();
+        $config = self::createConfig();
+        $runtime = self::createRuntimeOptions();
+        $config->protocol = "HTTP";
+        $config->endpoint = "127.0.0.1:8000";
+        $config->userAgent = "example";
+        $client = new OpenApiClient($config);
+        $request = self::createOpenApiRequest();
+        $params = new Params([
+            "action" => "TestAPI",
+            "version" => "2022-06-01",
+            "protocol" => "HTTPS",
+            "pathname" => "/sse",
+            "method" => "POST",
+            "authType" => "AK",
+            "style" => "ROA",
+            "reqBodyType" => "json",
+            "bodyType" => "sse"
+        ]);
+        $credentialPath = class_exists('AlibabaCloud\\Credentials\\Utils\\CredentialPath') ? 'p,t' : null;
+        $block = ' ' . UseragentClient::ACUA_PREFIX . ' (' . $this->invokeUserAgentHelper('formatUserAgentFields', $this->invokeUserAgentHelper('officialUserAgentFields', 'n', 'sts', 'static_sts', $credentialPath)) . ')';
+        $expected = Utils::getUserAgent("") . $block . ' acuc/0.1 (example)';
+        $seen = false;
+        foreach ($client->callSSEApi($params, $request, $runtime) as $event) {
+            $wire = self::getResponseHeader($event->headers, 'user-agent');
+            $this->assertEquals($expected, $wire);
+            $this->assertSame(1, substr_count($wire, 'example'));
+            $seen = true;
+        }
+        $this->assertTrue($seen);
+    }
+
+    public function testUserAgentInvalidCallerIsDiscardedButRequestStillSent()
+    {
+        self::ensureMockServer();
+        $config = self::createConfig();
+        $runtime = self::createRuntimeOptions();
+        $config->protocol = "HTTP";
+        $config->endpoint = "127.0.0.1:8000";
+        $config->userAgent = "broken\tagent";
+        $client = new OpenApiClient($config);
+        $request = self::createOpenApiRequest();
+        $params = new Params([
+            "action" => "TestAPI",
+            "version" => "2022-06-01",
+            "protocol" => "HTTPS",
+            "pathname" => "/sse",
+            "method" => "POST",
+            "authType" => "AK",
+            "style" => "ROA",
+            "reqBodyType" => "json",
+            "bodyType" => "sse"
+        ]);
+        $seen = false;
+        foreach ($client->callSSEApi($params, $request, $runtime) as $event) {
+            $credentialPath = class_exists('AlibabaCloud\\Credentials\\Utils\\CredentialPath') ? 'p,t' : null;
+            $this->assertEquals(Utils::getUserAgent("") . ' ' . UseragentClient::ACUA_PREFIX . ' (' . $this->invokeUserAgentHelper('formatUserAgentFields', $this->invokeUserAgentHelper('officialUserAgentFields', 'n', 'sts', 'static_sts', $credentialPath)) . ')',
+                self::getResponseHeader($event->headers, 'user-agent'));
+            $seen = true;
+        }
+        $this->assertTrue($seen);
+    }
+
+    public function testUserAgentDisableSwitchKeepsLegacyPrefix()
+    {
+        self::ensureMockServer();
+        $config = self::createConfig();
+        $runtime = self::createRuntimeOptions();
+        $config->protocol = "HTTP";
+        $config->endpoint = "127.0.0.1:8000";
+        $config->userAgent = "CLI/demo acua/1.0.0 (l=Go) acuc/1.0 (example)";
+        $config->disableSdkUserAgentInsights = true;
+        $client = new OpenApiClient($config);
+        $request = self::createOpenApiRequest();
+        $params = new Params([
+            "action" => "TestAPI",
+            "version" => "2022-06-01",
+            "protocol" => "HTTPS",
+            "pathname" => "/sse",
+            "method" => "POST",
+            "authType" => "AK",
+            "style" => "ROA",
+            "reqBodyType" => "json",
+            "bodyType" => "sse"
+        ]);
+        $seen = false;
+        foreach ($client->callSSEApi($params, $request, $runtime) as $event) {
+            $this->assertEquals(
+                Utils::getUserAgent("CLI/demo acua/1.0.0 (l=Go) acuc/1.0 (example)"),
+                self::getResponseHeader($event->headers, 'user-agent')
+            );
+            $seen = true;
+        }
+        $this->assertTrue($seen);
+        $requestWithCaller = self::createOpenApiRequest();
+        $requestWithCaller->headers['user-agent'] = 'request-caller';
+        $seen = false;
+        foreach ($client->callSSEApi($params, $requestWithCaller, $runtime) as $event) {
+            $this->assertEquals(
+                Utils::getUserAgent('request-caller'),
+                self::getResponseHeader($event->headers, 'user-agent')
+            );
+            $seen = true;
+        }
+        $this->assertTrue($seen);
+    }
+
+    private function checkWireContains($needle, $haystack)
+    {
+        $this->assertTrue(strpos($haystack, $needle) !== false, 'expected "' . $needle . '" in "' . $haystack . '"');
+    }
+
+    private function checkWireNotContains($needle, $haystack)
+    {
+        $this->assertTrue(strpos($haystack, $needle) === false, 'did not expect "' . $needle . '" in "' . $haystack . '"');
+    }
+
+    public function testUserAgentDirectConfigAkEntryDegradesToType()
+    {
+        self::ensureMockServer();
+        $config = self::createConfig();
+        $runtime = self::createRuntimeOptions();
+        $config->protocol = "HTTP";
+        $config->endpoint = "127.0.0.1:8000";
+        $config->securityToken = null;
+        $config->type = null;
+        $config->userAgent = "example";
+        $client = new OpenApiClient($config);
+        $request = self::createOpenApiRequest();
+        $params = new Params([
+            "action" => "TestAPI",
+            "version" => "2022-06-01",
+            "protocol" => "HTTPS",
+            "pathname" => "/",
+            "method" => "POST",
+            "authType" => "AK",
+            "style" => "RPC",
+            "reqBodyType" => "formData",
+            "bodyType" => "json"
+        ]);
+        $response = $client->callApi($params, $request, $runtime);
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(' acua/0.5.0 (', $wire);
+        // Released credential packages omit the acquisition path, so cp is the
+        // type; the candidate package reports the caller parameter source.
+        if (class_exists('AlibabaCloud\\Credentials\\Utils\\CredentialPath')) {
+            $this->checkWireContains(';ac=n;cp=p,a;d=openapi-core@' . UseragentClient::OPENAPI_CORE_VERSION . ';', $wire);
+            $this->checkWireNotContains('cp=u,a', $wire);
+        } else {
+            $this->checkWireContains(';ac=n;cp=u,a;d=openapi-core@' . UseragentClient::OPENAPI_CORE_VERSION . ';', $wire);
+            $this->checkWireNotContains('cp=p,a', $wire);
+        }
+        $this->checkWireContains('acuc/0.1 (example)', $wire);
+        $this->assertSame(1, substr_count($wire, 'example'));
+    }
+
+    public function testUserAgentAnonymousIgnoresConfiguredCredential()
+    {
+        self::ensureMockServer();
+        $config = self::createConfig();
+        $runtime = self::createRuntimeOptions();
+        $config->protocol = "HTTP";
+        $config->endpoint = "127.0.0.1:8000";
+        $config->userAgent = "example";
+        $client = new OpenApiClient($config);
+        $request = self::createOpenApiRequest();
+        $params = new Params([
+            "action" => "TestAPI",
+            "version" => "2022-06-01",
+            "protocol" => "HTTPS",
+            "pathname" => "/",
+            "method" => "POST",
+            "authType" => "Anonymous",
+            "style" => "RPC",
+            "reqBodyType" => "formData",
+            "bodyType" => "json"
+        ]);
+        $response = $client->callApi($params, $request, $runtime);
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';ac=n;cp=n;', $wire);
+        $this->checkWireNotContains('cp=p', $wire);
+        $this->checkWireNotContains('cp=u', $wire);
+    }
+
+    public function testUserAgentAnonymousReportsInjectedBearerToken()
+    {
+        self::ensureMockServer();
+        $config = self::createConfig();
+        $runtime = self::createRuntimeOptions();
+        $config->protocol = "HTTP";
+        $config->endpoint = "127.0.0.1:8000";
+        $client = new OpenApiClient($config);
+        $request = self::createOpenApiRequest();
+        $request->headers['Authorization'] = 'Bearer caller-token';
+        $params = new Params([
+            "action" => "TestAPI",
+            "version" => "2022-06-01",
+            "protocol" => "HTTPS",
+            "pathname" => "/",
+            "method" => "POST",
+            "authType" => "Anonymous",
+            "style" => "RPC",
+            "reqBodyType" => "formData",
+            "bodyType" => "json"
+        ]);
+        $response = $client->callApi($params, $request, $runtime);
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';cp=u,b;', $wire);
+    }
+
+    public function testUserAgentAnonymousReportsIdToken()
+    {
+        self::ensureMockServer();
+        $config = self::createConfig();
+        $runtime = self::createRuntimeOptions();
+        $config->protocol = "HTTP";
+        $config->endpoint = "127.0.0.1:8000";
+        $client = new OpenApiClient($config);
+        $request = self::createOpenApiRequest();
+        $request->headers['x-acs-zero-trust-idtoken'] = 'id-token';
+        $params = new Params([
+            "action" => "TestAPI",
+            "version" => "2022-06-01",
+            "protocol" => "HTTPS",
+            "pathname" => "/",
+            "method" => "POST",
+            "authType" => "Anonymous",
+            "style" => "RPC",
+            "reqBodyType" => "formData",
+            "bodyType" => "json"
+        ]);
+        $response = $client->callApi($params, $request, $runtime);
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';cp=u,d;', $wire);
+    }
+
+    /**
+     * Call the mock server with a credential stub whose snapshot carries a
+     * credential path (or null when the provider cannot report one).
+     *
+     * @param string|null $credentialPath
+     * @param string      $providerName
+     * @return array
+     */
+    private function callApiWithSnapshotPath($credentialPath, $providerName)
+    {
+        self::ensureMockServer();
+        $config = self::createConfig();
+        $runtime = self::createRuntimeOptions();
+        $config->protocol = "HTTP";
+        $config->endpoint = "127.0.0.1:8000";
+        $config->accessKeyId = null;
+        $config->accessKeySecret = null;
+        $config->securityToken = null;
+        $credential = new SnapshotCredential($credentialPath, $providerName);
+        $config->credential = $credential;
+        $client = new OpenApiClient($config);
+        $request = self::createOpenApiRequest();
+        $params = new Params([
+            "action" => "TestAPI",
+            "version" => "2022-06-01",
+            "protocol" => "HTTPS",
+            "pathname" => "/",
+            "method" => "POST",
+            "authType" => "AK",
+            "style" => "RPC",
+            "reqBodyType" => "formData",
+            "bodyType" => "json"
+        ]);
+        $response = $client->callApi($params, $request, $runtime);
+        return [$response, $credential];
+    }
+
+    public function testUserAgentSnapshotCredentialExposesLegacyAccessors()
+    {
+        $model = new SnapshotCredentialModel('e,a,r,t', 'env/ram_role_arn');
+        $snapshot = new \Darabonba\OpenApi\Internal\UserAgentSnapshotCredential($model);
+        $this->assertSame($model, $snapshot->getCredential());
+        $this->assertSame('sts', $snapshot->getType());
+        $this->assertSame('snapshot-ak', $snapshot->getAccessKeyId());
+        $this->assertSame('snapshot-secret', $snapshot->getAccessKeySecret());
+        $this->assertSame('snapshot-token', $snapshot->getSecurityToken());
+        $this->assertNull($snapshot->getBearerToken());
+    }
+
+    public function testUserAgentUsesCredentialPathFromSigningSnapshot()
+    {
+        $vectors = [
+            ['e,a,r,t', 'env/ram_role_arn'],
+            ['e,t,r,t', 'env/ram_role_arn'],
+            ['e,w,t', 'env/oidc_role_arn'],
+        ];
+        foreach ($vectors as $vector) {
+            list($response, $credential) = $this->callApiWithSnapshotPath($vector[0], $vector[1]);
+            $wire = self::getResponseHeader($response['headers'], 'user-agent');
+            $this->checkWireContains(';ac=n;cp=' . $vector[0] . ';d=openapi-core@' . UseragentClient::OPENAPI_CORE_VERSION . ';', $wire);
+            $this->assertSame(1, $credential->acquisitions, 'expected one acquisition for cp=' . $vector[0]);
+        }
+    }
+
+    public function testExecuteAcceptsCustomCredentialWithoutGetCredential()
+    {
+        self::ensureMockServer();
+        $config = self::createConfig();
+        $config->protocol = 'HTTP';
+        $config->endpoint = '127.0.0.1:8000';
+        $config->accessKeyId = null;
+        $config->accessKeySecret = null;
+        $config->securityToken = null;
+        $custom = new CustomCredentialWithoutSnapshot();
+        $config->credential = $custom;
+        $client = new OpenApiClient($config);
+        $gateway = new CapturingCredentialGateway();
+        $client->setGatewayClient($gateway);
+        $response = $client->execute(new Params([
+            'action' => 'TestAPI',
+            'version' => '2022-06-01',
+            'protocol' => 'HTTPS',
+            'pathname' => '/',
+            'method' => 'POST',
+            'authType' => 'AK',
+            'style' => 'RPC',
+            'reqBodyType' => 'formData',
+            'bodyType' => 'json',
+        ]), self::createOpenApiRequest(), self::createRuntimeOptions());
+        $this->assertSame(200, $response['statusCode']);
+        $this->assertSame($custom, $gateway->credential);
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains('acua/0.5.0', $wire);
+    }
+
+    public function testRealCredentialPackageFeedsOneSnapshotToSigningAndUserAgent()
+    {
+        self::ensureMockServer();
+        $config = self::createConfig();
+        $config->protocol = 'HTTP';
+        $config->endpoint = '127.0.0.1:8000';
+        $config->accessKeyId = null;
+        $config->accessKeySecret = null;
+        $config->securityToken = null;
+        $credentialConfig = new \AlibabaCloud\Credentials\Credential\Config([
+            'type' => 'access_key',
+            'accessKeyId' => 'package-ak',
+            'accessKeySecret' => 'package-secret',
+        ]);
+        $config->credential = new CountingPackageCredential($credentialConfig);
+        $client = new OpenApiClient($config);
+        $gateway = new SigningStubGateway();
+        $client->setGatewayClient($gateway);
+        $response = $client->execute(new Params([
+            'action' => 'TestAPI',
+            'version' => '2022-06-01',
+            'protocol' => 'HTTPS',
+            'pathname' => '/',
+            'method' => 'POST',
+            'authType' => 'AK',
+            'style' => 'RPC',
+            'reqBodyType' => 'formData',
+            'bodyType' => 'json',
+        ]), self::createOpenApiRequest(), self::createRuntimeOptions());
+        $this->assertSame(1, $config->credential->acquisitions);
+        $this->assertCount(1, $gateway->signed);
+        $signed = $gateway->signed[0];
+        if (!property_exists($signed, 'credentialPath') || $signed->credentialPath === null) {
+            $this->markTestSkipped('installed credentials package predates credentialPath');
+        }
+        $this->assertSame('package-ak', $signed->getAccessKeyId());
+        $this->assertSame('p,a', $signed->credentialPath);
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';cp=p,a;', $wire);
+    }
+
+    public function testSpiExecuteReportsSigningSnapshot()
+    {
+        self::ensureMockServer();
+        $vectors = [
+            ['e,w,t', 'oidc_role_arn', 'AK', 'n'],
+            [null, 'env/ram_role_arn', 'AK', 'n'],
+            ['e,w,t', 'oidc_role_arn', 'Anonymous', 'n'],
+        ];
+        foreach ($vectors as $vector) {
+            $config = self::createConfig();
+            $runtime = self::createRuntimeOptions();
+            $config->protocol = 'HTTP';
+            $config->endpoint = '127.0.0.1:8000';
+            $config->accessKeyId = null;
+            $config->accessKeySecret = null;
+            $config->securityToken = null;
+            $credential = new SnapshotCredential($vector[0], $vector[1]);
+            $config->credential = $credential;
+            $client = new OpenApiClient($config);
+            $gateway = new SigningStubGateway();
+            $client->setGatewayClient($gateway);
+            $response = $client->execute(new Params([
+                'action' => 'TestAPI',
+                'version' => '2022-06-01',
+                'protocol' => 'HTTPS',
+                'pathname' => '/',
+                'method' => 'POST',
+                'authType' => $vector[2],
+                'style' => 'RPC',
+                'reqBodyType' => 'formData',
+                'bodyType' => 'json',
+            ]), self::createOpenApiRequest(), $runtime);
+            $wire = self::getResponseHeader($response['headers'], 'user-agent');
+            $expectedCp = $vector[2] === 'Anonymous' ? 'n' : ($vector[0] === null ? 'u,t' : $vector[0]);
+            $this->checkWireContains(';ac=' . $vector[3] . ';cp=' . $expectedCp . ';', $wire);
+            if ($vector[2] === 'Anonymous') {
+                $this->assertSame(0, $credential->acquisitions);
+                $this->assertCount(0, $gateway->signed);
+            } else {
+                $this->assertSame(1, $credential->acquisitions);
+                $this->assertCount(1, $gateway->signed);
+            }
+        }
+    }
+
+    public function testUserAgentDegradesToTypeWithoutSnapshotPath()
+    {
+        // Provider-name inference is gone: an sts credential without a
+        // credentialPath reports the actual auth type, not env/static_sts.
+        list($response, $credential) = $this->callApiWithSnapshotPath(null, 'env/static_sts');
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';ac=n;cp=u,t;d=openapi-core@' . UseragentClient::OPENAPI_CORE_VERSION . ';', $wire);
+        $this->assertFalse(strpos($wire, 'cp=e,t'));
+        $this->assertSame(1, $credential->acquisitions);
+
+        list($response, $credential) = $this->callApiWithSnapshotPath(null, 'env/ram_role_arn');
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';cp=u,t;', $wire);
+        $this->assertFalse(strpos($wire, 'cp=e,r,t'));
+        $this->assertSame(1, $credential->acquisitions);
+    }
+
     public function testCallApiForRPCWithV2Sign_AK_Form()
     {
         self::ensureMockServer();
@@ -721,7 +1262,8 @@ class OpenApiClientTest extends TestCase
             );
             $this->assertEquals('sdk', self::getResponseHeader($headers, 'for-test'));
             $userAgentArray = explode(' ', self::getResponseHeader($headers, 'user-agent'));
-            $this->assertEquals('config.userAgent', end($userAgentArray));
+            $this->assertEquals('acuc/0.1', implode(' ', array_slice($userAgentArray, -2, 1)));
+            $this->assertEquals('(config.userAgent)', end($userAgentArray));
             $this->assertEquals('global-value', self::getResponseHeader($headers, 'global-key'));
             $this->assertEquals('extends-value', self::getResponseHeader($headers, 'extends-key'));
             $this->assertNotEmpty(self::getResponseHeader($headers, 'x-acs-signature-nonce'));
