@@ -34,6 +34,7 @@ public class OSSPrivateUrlTest {
     private static class ProductClient extends Client {
         ProductClient(Config config) throws Exception { super(config); }
         String resolve(RuntimeOptions runtime) throws Exception { return getOSSPrivateUrl(runtime); }
+        void setUploadTestCredential(com.aliyun.credentials.Client credential) { this._credential = credential; }
         Map<String, ?> upload(String url) throws Exception {
             return upload(url, new RuntimeOptions().setReadTimeout(2000));
         }
@@ -64,6 +65,49 @@ public class OSSPrivateUrlTest {
         values.put("ossPrivateUrl", "https://pvl.example/proxy");
         assertEquals(values.get("ossPrivateUrl"), Config.build(values).getOssPrivateUrl());
         assertEquals(values.get("ossPrivateUrl"), RuntimeOptions.build(values).getOssPrivateUrl());
+    }
+
+    @Test public void preSignedUploadDoesNotReadConfiguredCredentials() throws Exception {
+        final List<String> paths = Collections.synchronizedList(new ArrayList<String>());
+        final List<String> providers = Collections.synchronizedList(new ArrayList<String>());
+        final AtomicInteger credentialReads = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", new HttpHandler() {
+            public void handle(HttpExchange exchange) throws IOException {
+                byte[] buffer = new byte[1024];
+                while (exchange.getRequestBody().read(buffer) != -1) { }
+                paths.add(exchange.getRequestHeaders().getFirst("User-Agent"));
+                providers.add(exchange.getRequestHeaders().getFirst("x-acs-credentials-provider"));
+                byte[] xml = "<PostResponse><Key>dir/file.bin</Key></PostResponse>".getBytes("UTF-8");
+                exchange.sendResponseHeaders(201, xml.length);
+                exchange.getResponseBody().write(xml);
+                exchange.close();
+            }
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort();
+            for (boolean disabled : new boolean[]{false, true}) {
+                ProductClient client = new ProductClient(new Config().setAccessKeyId("test-ak")
+                    .setAccessKeySecret("test-sk").setDisableSdkUserAgentInsights(disabled));
+                client.setUploadTestCredential(new com.aliyun.credentials.Client() {
+                    @Override
+                    public com.aliyun.credentials.models.CredentialModel getCredential() {
+                        credentialReads.incrementAndGet();
+                        throw new AssertionError("Upload read an unrelated credential");
+                    }
+                });
+                client.upload(url);
+            }
+            assertEquals(0, credentialReads.get());
+            assertEquals(2, providers.size());
+            assertNull(providers.get(0));
+            assertNull(providers.get(1));
+            assertTrue(paths.get(0).contains("cp=u;"));
+            assertFalse(paths.get(1).contains("acua/"));
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test public void pathStyleMultipartXmlAndInvalidUrls() throws Exception {

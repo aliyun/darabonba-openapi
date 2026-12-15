@@ -60,6 +60,7 @@ public class Client {
     public com.aliyun.gateway.spi.models.AttributeMap _attributeMap;
     public Boolean _enableUsageDataCollection;
     public Boolean _ipv4Only;
+    private Boolean _disableSdkUserAgentInsights;
     /**
      * <b>description</b> :
      * <p>Init client with Config</p>
@@ -153,6 +154,7 @@ public class Client {
         this._tlsMinVersion = config.tlsMinVersion;
         this._enableUsageDataCollection = config.enableUsageDataCollection;
         this._ipv4Only = config.ipv4Only;
+        this._disableSdkUserAgentInsights = config.disableSdkUserAgentInsights;
     }
 
     /**
@@ -264,8 +266,7 @@ public class Client {
                         TeaConverter.buildMap(
                             new TeaPair("host", this.endpointForRequest(request)),
                             new TeaPair("x-acs-version", version),
-                            new TeaPair("x-acs-action", action),
-                            new TeaPair("user-agent", this.getUserAgent())
+                            new TeaPair("x-acs-action", action)
                         ),
                         globalHeaders,
                         extendsHeaders,
@@ -276,8 +277,7 @@ public class Client {
                         TeaConverter.buildMap(
                             new TeaPair("host", this.endpointForRequest(request)),
                             new TeaPair("x-acs-version", version),
-                            new TeaPair("x-acs-action", action),
-                            new TeaPair("user-agent", this.getUserAgent())
+                            new TeaPair("x-acs-action", action)
                         ),
                         globalHeaders,
                         extendsHeaders,
@@ -302,6 +302,8 @@ public class Client {
                     request_.headers.put("content-type", "application/x-www-form-urlencoded");
                 }
 
+                String uaCredentialType = null;
+                String uaCredentialPath = null;
                 if (!com.aliyun.teautil.Common.equalString(authType, "Anonymous")) {
                     if (com.aliyun.teautil.Common.isUnset(_credential)) {
                         throw new TeaException(TeaConverter.buildMap(
@@ -311,11 +313,14 @@ public class Client {
                     }
 
                     com.aliyun.credentials.models.CredentialModel credentialModel = _credential.getCredential();
+                    // Same snapshot that signs this request; no second acquisition.
+                    uaCredentialPath = credentialPathFromSnapshot(credentialModel);
                     if (!com.aliyun.teautil.Common.empty(credentialModel.providerName)) {
                         request_.headers.put("x-acs-credentials-provider", credentialModel.providerName);
                     }
 
                     String credentialType = credentialModel.type;
+                    uaCredentialType = credentialType;
                     if (com.aliyun.teautil.Common.equalString(credentialType, "bearer")) {
                         String bearerToken = credentialModel.bearerToken;
                         request_.query.put("BearerToken", bearerToken);
@@ -348,6 +353,7 @@ public class Client {
 
                 }
 
+                this.applyUserAgent(request_.headers, this.resolveLegacyUserAgent(), this._userAgent, this._disableSdkUserAgentInsights, "n", this.credentialTypeForAuthType(request_.headers, authType, uaCredentialType), uaCredentialPath);
                 _lastRequest = request_;
                 TeaResponse response_ = Tea.doAction(request_, runtime_, interceptorChain);
 
@@ -534,8 +540,7 @@ public class Client {
                         new TeaPair("x-acs-signature-method", "HMAC-SHA1"),
                         new TeaPair("x-acs-signature-version", "1.0"),
                         new TeaPair("x-acs-version", version),
-                        new TeaPair("x-acs-action", action),
-                        new TeaPair("user-agent", com.aliyun.teautil.Common.getUserAgent(_userAgent))
+                        new TeaPair("x-acs-action", action)
                     ),
                     globalHeaders,
                     extendsHeaders,
@@ -566,6 +571,8 @@ public class Client {
                     );
                 }
 
+                String uaCredentialType = null;
+                String uaCredentialPath = null;
                 if (!com.aliyun.teautil.Common.equalString(authType, "Anonymous")) {
                     if (com.aliyun.teautil.Common.isUnset(_credential)) {
                         throw new TeaException(TeaConverter.buildMap(
@@ -575,11 +582,14 @@ public class Client {
                     }
 
                     com.aliyun.credentials.models.CredentialModel credentialModel = _credential.getCredential();
+                    // Same snapshot that signs this request; no second acquisition.
+                    uaCredentialPath = credentialPathFromSnapshot(credentialModel);
                     if (!com.aliyun.teautil.Common.empty(credentialModel.providerName)) {
                         request_.headers.put("x-acs-credentials-provider", credentialModel.providerName);
                     }
 
                     String credentialType = credentialModel.type;
+                    uaCredentialType = credentialType;
                     if (com.aliyun.teautil.Common.equalString(credentialType, "bearer")) {
                         String bearerToken = credentialModel.bearerToken;
                         request_.headers.put("x-acs-bearer-token", bearerToken);
@@ -602,6 +612,7 @@ public class Client {
 
                 }
 
+                this.applyUserAgent(request_.headers, this.resolveLegacyUserAgent(), this._userAgent, this._disableSdkUserAgentInsights, "n", this.credentialTypeForAuthType(request_.headers, authType, uaCredentialType), uaCredentialPath);
                 _lastRequest = request_;
                 TeaResponse response_ = Tea.doAction(request_, runtime_, interceptorChain);
 
@@ -800,8 +811,7 @@ public class Client {
                         new TeaPair("x-acs-signature-method", "HMAC-SHA1"),
                         new TeaPair("x-acs-signature-version", "1.0"),
                         new TeaPair("x-acs-version", version),
-                        new TeaPair("x-acs-action", action),
-                        new TeaPair("user-agent", com.aliyun.teautil.Common.getUserAgent(_userAgent))
+                        new TeaPair("x-acs-action", action)
                     ),
                     globalHeaders,
                     extendsHeaders,
@@ -833,6 +843,8 @@ public class Client {
                     );
                 }
 
+                String uaCredentialType = null;
+                String uaCredentialPath = null;
                 if (!com.aliyun.teautil.Common.equalString(authType, "Anonymous")) {
                     if (com.aliyun.teautil.Common.isUnset(_credential)) {
                         throw new TeaException(TeaConverter.buildMap(
@@ -842,11 +854,14 @@ public class Client {
                     }
 
                     com.aliyun.credentials.models.CredentialModel credentialModel = _credential.getCredential();
+                    // Same snapshot that signs this request; no second acquisition.
+                    uaCredentialPath = credentialPathFromSnapshot(credentialModel);
                     if (!com.aliyun.teautil.Common.empty(credentialModel.providerName)) {
                         request_.headers.put("x-acs-credentials-provider", credentialModel.providerName);
                     }
 
                     String credentialType = credentialModel.type;
+                    uaCredentialType = credentialType;
                     if (com.aliyun.teautil.Common.equalString(credentialType, "bearer")) {
                         String bearerToken = credentialModel.bearerToken;
                         request_.headers.put("x-acs-bearer-token", bearerToken);
@@ -869,6 +884,7 @@ public class Client {
 
                 }
 
+                this.applyUserAgent(request_.headers, this.resolveLegacyUserAgent(), this._userAgent, this._disableSdkUserAgentInsights, "n", this.credentialTypeForAuthType(request_.headers, authType, uaCredentialType), uaCredentialPath);
                 _lastRequest = request_;
                 TeaResponse response_ = Tea.doAction(request_, runtime_, interceptorChain);
 
@@ -1066,8 +1082,7 @@ public class Client {
                         new TeaPair("host", this.endpointForRequest(request)),
                         new TeaPair("x-acs-version", params.version),
                         new TeaPair("x-acs-action", params.action),
-                        new TeaPair("user-agent", this.getUserAgent()),
-                        new TeaPair("x-acs-date", com.aliyun.openapiutil.Client.getTimestamp()),
+                            new TeaPair("x-acs-date", com.aliyun.openapiutil.Client.getTimestamp()),
                         new TeaPair("x-acs-signature-nonce", com.aliyun.teautil.Common.getNonce()),
                         new TeaPair("accept", "application/json")
                     ),
@@ -1126,6 +1141,8 @@ public class Client {
                 }
 
                 request_.headers.put("x-acs-content-sha256", hashedRequestPayload);
+                String uaCredentialType = null;
+                String uaCredentialPath = null;
                 if (!com.aliyun.teautil.Common.equalString(params.authType, "Anonymous")) {
                     if (com.aliyun.teautil.Common.isUnset(_credential)) {
                         throw new TeaException(TeaConverter.buildMap(
@@ -1135,11 +1152,14 @@ public class Client {
                     }
 
                     com.aliyun.credentials.models.CredentialModel credentialModel = _credential.getCredential();
+                    // Same snapshot that signs this request; no second acquisition.
+                    uaCredentialPath = credentialPathFromSnapshot(credentialModel);
                     if (!com.aliyun.teautil.Common.empty(credentialModel.providerName)) {
                         request_.headers.put("x-acs-credentials-provider", credentialModel.providerName);
                     }
 
                     String authType = credentialModel.type;
+                    uaCredentialType = authType;
                     if (com.aliyun.teautil.Common.equalString(authType, "bearer")) {
                         String bearerToken = credentialModel.bearerToken;
                         request_.headers.put("x-acs-bearer-token", bearerToken);
@@ -1166,6 +1186,7 @@ public class Client {
 
                 }
 
+                this.applyUserAgent(request_.headers, this.resolveLegacyUserAgent(), this._userAgent, this._disableSdkUserAgentInsights, "n", this.credentialTypeForAuthType(request_.headers, params.authType, uaCredentialType), uaCredentialPath);
                 _lastRequest = request_;
                 TeaResponse response_ = Tea.doAction(request_, runtime_, interceptorChain);
 
@@ -1350,13 +1371,31 @@ public class Client {
 
                 }
 
+                java.util.Map<String, String> mergedHeaders = TeaConverter.merge(String.class,
+                    globalHeaders,
+                    extendsHeaders,
+                    request.headers,
+                    headers
+                );
+                String uaCredentialType = null;
+                String uaCredentialPath = null;
+                com.aliyun.credentials.Client signingCredential = _credential;
+                if (!com.aliyun.teautil.Common.equalString(params.authType, "Anonymous")) {
+                    if (com.aliyun.teautil.Common.isUnset(_credential)) {
+                        throw new TeaException(TeaConverter.buildMap(
+                            new TeaPair("code", "InvalidCredentials"),
+                            new TeaPair("message", "Please set up the credentials correctly. If you are setting them through environment variables, please ensure that ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET are set correctly. See https://help.aliyun.com/zh/sdk/developer-reference/configure-the-alibaba-cloud-accesskey-environment-variable-on-linux-macos-and-windows-systems for more details.")
+                        ));
+                    }
+                    com.aliyun.credentials.models.CredentialModel credentialModel = _credential.getCredential();
+                    // Freeze the single acquisition used for both signing and the User-Agent snapshot.
+                    uaCredentialPath = credentialPathFromSnapshot(credentialModel);
+                    uaCredentialType = credentialModel.type;
+                    signingCredential = new FrozenCredential(credentialModel);
+                }
+                this.applyUserAgent(mergedHeaders, this.resolveLegacyUserAgent(), this._userAgent, this._disableSdkUserAgentInsights, "n", this.credentialTypeForAuthType(mergedHeaders, params.authType, uaCredentialType), uaCredentialPath);
                 com.aliyun.gateway.spi.models.InterceptorContext.InterceptorContextRequest requestContext = com.aliyun.gateway.spi.models.InterceptorContext.InterceptorContextRequest.build(TeaConverter.buildMap(
-                    new TeaPair("headers", TeaConverter.merge(String.class,
-                        globalHeaders,
-                        extendsHeaders,
-                        request.headers,
-                        headers
-                    )),
+                    new TeaPair("headers", mergedHeaders),
                     new TeaPair("query", TeaConverter.merge(String.class,
                         globalQueries,
                         extendsQueries,
@@ -1377,10 +1416,10 @@ public class Client {
                     new TeaPair("bodyType", params.bodyType),
                     new TeaPair("reqBodyType", params.reqBodyType),
                     new TeaPair("style", params.style),
-                    new TeaPair("credential", _credential),
+                    new TeaPair("credential", signingCredential),
                     new TeaPair("signatureVersion", _signatureVersion),
                     new TeaPair("signatureAlgorithm", _signatureAlgorithm),
-                    new TeaPair("userAgent", this.getUserAgent())
+                    new TeaPair("userAgent", mergedHeaders.get("user-agent"))
                 ));
                 com.aliyun.gateway.spi.models.InterceptorContext.InterceptorContextConfiguration configurationContext = com.aliyun.gateway.spi.models.InterceptorContext.InterceptorContextConfiguration.build(TeaConverter.buildMap(
                     new TeaPair("regionId", _regionId),
@@ -1594,10 +1633,10 @@ public class Client {
                 request_.headers = TeaConverter.buildMap(
                     new TeaPair("host", host),
                     new TeaPair("date", com.aliyun.teautil.Common.getDateUTCString()),
-                    new TeaPair("user-agent", this.getUserAgent()),
                     new TeaPair("content-type", "multipart/form-data; boundary=" + boundary + "")
                 );
                 request_.body = com.aliyun.fileform.Client.toFileForm(form, boundary);
+                this.applyUserAgent(request_.headers, this.resolveLegacyUserAgent(), this._userAgent, this._disableSdkUserAgentInsights, "n", (String) null);
                 _lastRequest = request_;
                 TeaResponse response_ = Tea.doAction(request_, runtime_, interceptorChain);
 
@@ -1635,11 +1674,414 @@ public class Client {
         throw new TeaUnretryableException(_lastRequest, _lastException);
     }
 
+    private String resolveLegacyUserAgent() throws Exception {
+        boolean disabled = Boolean.TRUE.equals(this._disableSdkUserAgentInsights);
+        String legacy = this.getUserAgent();
+        if (disabled || !com.aliyun.teautil.Common.getUserAgent(this._userAgent).equals(legacy)) {
+            return legacy;
+        }
+        return null;
+    }
+
+    static final String ACUA_PREFIX = "acua/0.5.0";
+
+    static final String ACUC_PREFIX = "acuc/0.1";
+
+    private String assembleUserAgentValue(String userAgent, String asyncCall, String credentialType,
+            String credentialPathSnapshot) {
+        StringBuilder sb = new StringBuilder(com.aliyun.teautil.Common.getUserAgent(null));
+        java.util.Map<String, String> officialFields = officialUserAgentFields(asyncCall, credentialType, null, credentialPathSnapshot);
+        String fields = formatUserAgentFields(officialFields);
+        sb.append(" ").append(ACUA_PREFIX).append(" (").append(fields).append(")");
+        if (userAgent != null && !userAgent.isEmpty() && isValidUserAgentText(userAgent)) {
+            sb.append(" ").append(ACUC_PREFIX).append(" (").append(encodeUserAgentCaller(userAgent)).append(")");
+        }
+        return sb.toString();
+    }
+
+    // Rewrite the outgoing header after header merging so a request-level value
+    // wins over the configured one and invalid caller text falls back. cp comes
+    // from the signing snapshot or the actual credential type, never the
+    // diagnostic provider header.
+    private void applyUserAgent(java.util.Map<String, String> headers, String clientUserAgentValue, String configuredUserAgent,
+            Boolean disableSdkUserAgentInsights, String asyncCall, String credentialType) throws Exception {
+        applyUserAgent(headers, clientUserAgentValue, configuredUserAgent, disableSdkUserAgentInsights, asyncCall,
+                credentialType, null);
+    }
+
+    private void applyUserAgent(java.util.Map<String, String> headers, String clientUserAgentValue, String configuredUserAgent,
+            Boolean disableSdkUserAgentInsights, String asyncCall, String credentialType, String credentialPath) throws Exception {
+        if (headers == null) {
+            return;
+        }
+        if ("anonymous".equals(credentialType)) {
+            // Anonymous requests must not reuse a snapshot path from another call.
+            credentialPath = null;
+        }
+        String caller = null;
+        for (String key : new java.util.ArrayList<String>(headers.keySet())) {
+            if (key != null && key.equalsIgnoreCase("user-agent")) {
+                String value = headers.get(key);
+                if (value != null && !value.isEmpty() && (!Boolean.TRUE.equals(disableSdkUserAgentInsights) || !value.equals(clientUserAgentValue))) {
+                    caller = value;
+                }
+                headers.remove(key);
+            }
+        }
+        if (disableSdkUserAgentInsights != null && disableSdkUserAgentInsights.booleanValue()) {
+            headers.put("user-agent", caller == null ? clientUserAgentValue : com.aliyun.teautil.Common.getUserAgent(caller));
+            return;
+        }
+        String fallback = clientUserAgentValue != null && isValidUserAgentText(clientUserAgentValue)
+                ? clientUserAgentValue : configuredUserAgent;
+        String effective = caller == null ? fallback : (isValidUserAgentText(caller) ? caller : configuredUserAgent);
+        headers.put("user-agent", assembleUserAgentValue(effective, asyncCall, credentialType, credentialPath));
+    }
+
     /**
      * <b>description</b> :
-     * <p>Get user agent</p>
-     * @return user agent
+     * <p>Version of this darabonba-openapi package reported as the {@code d} official field.</p>
      */
+    static final String OPENAPI_CORE_VERSION = "0.3.22";
+
+    /**
+     * <b>description</b> :
+     * <p>Official ACUA fields. The {@code d} field carries the real package version
+     * without a leading {@code v}.</p>
+     *
+     * @return official field map
+     */
+    private static java.util.Map<String, String> officialUserAgentFields() {
+        return officialUserAgentFields("u", null, null);
+    }
+
+    private static final String[][] AGENT_RULES = new String[][] {
+            {"AUGMENT_AGENT", "a"}, {"CLAUDECODE", "b"}, {"CLAUDE_CODE", "b"},
+            {"CURSOR_AGENT", "c"}, {"CODEX_SHELL", "d"}, {"CODEX_SANDBOX", "d"},
+            {"ANTIGRAVITY_AGENT", "e"}, {"AMP_CURRENT_THREAD_ID", "f"},
+            {"DSH_SHELL", "h"}, {"MAVIS_SESSION_TRANSFER_CLIENT", "i"},
+            {"GEMINI_CLI", "j"}, {"HERMES_AGENT", "k"}, {"CLINE_ACTIVE", "l"},
+            {"KIMI_AGENT_CLIENT_ID", "m"}, {"ALIBABA_CLOUD_OPEN_AGENT", "n"},
+            {"OPENCODE", "o"}, {"OPENCODE_CLIENT", "o"}, {"PI_CODING_AGENT", "p"},
+            {"QODER_AGENT", "q"},
+            {"QODER_CLI", "r"}, {"QODERCN_CLI", "r"}, {"QWENPAW_LOG_LEVEL", "s"},
+            {"TRAE_BRAND_NAME", "t"}, {"KIRO_SESSION_ID", "v"},
+            {"WORKBUDDY_APP_NAME", "w"}, {"COPILOT_CLI", "x"},
+            {"QWENWORK_BASE_URL", "y"}, {"QODERWORK_EXECUTION_ENV", "y"},
+            {"ZCODE_APP_VERSION", "z"},
+    };
+
+    private static String detectedAgents() {
+        return detectedAgents(System.getenv());
+    }
+
+    private static final java.util.regex.Pattern AGENT_NON_SPACE =
+            java.util.regex.Pattern.compile("\\P{IsWhite_Space}");
+
+    private static String detectedAgents(java.util.Map<String, String> env) {
+        java.util.TreeSet<String> codes = new java.util.TreeSet<String>();
+        for (String[] rule : AGENT_RULES) {
+            String value = env.get(rule[0]);
+            if (value != null && AGENT_NON_SPACE.matcher(value).find()) {
+                codes.add(rule[1]);
+            }
+        }
+        if (codes.isEmpty()) {
+            String agent = env.get("AGENT");
+            return agent != null && AGENT_NON_SPACE.matcher(agent).find() ? "g" : "u";
+        }
+        StringBuilder out = new StringBuilder();
+        for (String code : codes) {
+            if (out.length() > 0) {
+                out.append(",");
+            }
+            out.append(code);
+        }
+        return out.toString();
+    }
+
+    private static String credentialPath(String typeName, String providerName) {
+        return credentialPath(typeName, providerName, null);
+    }
+
+    /**
+     * Prefer the credential path reported by the same acquisition snapshot that
+     * signed this request. Without a snapshot the path degrades to the actual
+     * authentication type; provider names are never encoded, because a name only
+     * describes the configured source, not the material or action that ran.
+     */
+    private static final java.util.regex.Pattern CREDENTIAL_PATH_START = java.util.regex.Pattern.compile(
+            "(?:[pecsxu],o|[pejsciokhxmu]),(?:(?:oi|[atbdyz])|(?:[fwrl],t|v,[tb]|q,a|g,(?:oi|[atbdyz])))");
+    private static final java.util.regex.Pattern CREDENTIAL_PATH_STEP =
+            java.util.regex.Pattern.compile(",(?:[fwrl],t|v,[tb]|q,a|g,(?:oi|[atbdyz]))");
+
+    private static boolean isCredentialPath(String path) {
+        if (path == null) {
+            return false;
+        }
+        if ("u".equals(path) || "n".equals(path)) {
+            return true;
+        }
+        java.util.regex.Matcher start = CREDENTIAL_PATH_START.matcher(path);
+        if (!start.lookingAt()) {
+            return false;
+        }
+        int offset = start.end();
+        java.util.regex.Matcher step = CREDENTIAL_PATH_STEP.matcher(path);
+        while (offset < path.length()) {
+            if (!step.region(offset, path.length()).lookingAt()) {
+                return false;
+            }
+            offset = step.end();
+        }
+        return true;
+    }
+
+    private static String credentialPath(String typeName, String providerName, String credentialPathSnapshot) {
+        if ("anonymous".equals(typeName) || "none".equals(typeName)) {
+            return "n";
+        }
+        if (isCredentialPath(credentialPathSnapshot)) {
+            return credentialPathSnapshot;
+        }
+        java.util.Map<String, String> mapping = new java.util.HashMap<String, String>();
+        mapping.put("access_key", "u,a");
+        mapping.put("sts", "u,t");
+        mapping.put("bearer", "u,b");
+        mapping.put("id_token", "u,d");
+        mapping.put("ecs_ram_role", "i,f,t");
+        mapping.put("instance", "i,f,t");
+        mapping.put("instance_metadata", "i,f,t");
+        mapping.put("ram_role_arn", "u,r,t");
+        mapping.put("oidc_role_arn", "u,w,t");
+        mapping.put("rsa_key_pair", "u,q,a");
+        mapping.put("credentials_uri", "h,t");
+        mapping.put("credential_uri", "h,t");
+        mapping.put("cloud_sso", "u,l,t");
+        mapping.put("oauth", "u,v,t");
+        if ("anonymous".equals(typeName) || "none".equals(typeName)) {
+            return "n";
+        }
+        String mapped = mapping.get(typeName);
+        return mapped == null ? "u" : mapped;
+    }
+
+    /**
+     * Read the acquisition path carried by the same credential snapshot that
+     * signs the request. credentials-java 1.0.8 exposes the field and reports
+     * the static parameter source (for example {@code p,t}); older artifacts
+     * predate the field, so the accessor is read reflectively and a producer
+     * without it yields {@code null}, leaving the actual-type fallback.
+     */
+    private static String credentialPathFromSnapshot(Object credentialModel) {
+        if (credentialModel == null) {
+            return null;
+        }
+        try {
+            java.lang.reflect.Method getter = credentialModel.getClass().getMethod("getCredentialPath");
+            Object value = getter.invoke(credentialModel);
+            if (value instanceof String) {
+                return (String) value;
+            }
+        } catch (Exception ignored) {
+            // Older released artifact: fall through to the field, then to inference.
+        }
+        try {
+            java.lang.reflect.Field field = credentialModel.getClass().getField("credentialPath");
+            Object value = field.get(credentialModel);
+            if (value instanceof String) {
+                return (String) value;
+            }
+        } catch (Exception ignored) {
+            // No snapshot path available from this producer.
+        }
+        return null;
+    }
+
+    private String credentialTypeForAuthType(java.util.Map<String, String> headers, String authType, String uaCredentialType) throws Exception {
+        if (!com.aliyun.teautil.Common.equalString(authType, "Anonymous")) {
+            return uaCredentialType;
+        }
+        if (headers != null) {
+            for (String key : new java.util.ArrayList<String>(headers.keySet())) {
+                if (key == null) {
+                    continue;
+                }
+                String value = headers.get(key);
+                if (value == null || value.isEmpty()) {
+                    continue;
+                }
+                if (key.equalsIgnoreCase("x-acs-zero-trust-idtoken")) {
+                    return "id_token";
+                }
+                if (key.equalsIgnoreCase("authorization")
+                        && value.toLowerCase(java.util.Locale.ROOT).startsWith("bearer ")) {
+                    return "bearer";
+                }
+            }
+        }
+        return "anonymous";
+    }
+
+    private static java.util.Map<String, String> officialUserAgentFields(String asyncCall, String credentialType, String providerName) {
+        return officialUserAgentFields(asyncCall, credentialType, providerName, null);
+    }
+
+    private static java.util.Map<String, String> officialUserAgentFields(String asyncCall, String credentialType,
+            String providerName, String credentialPathSnapshot) {
+        java.util.Map<String, String> fields = new java.util.LinkedHashMap<String, String>();
+        fields.put("l", "Java/" + System.getProperty("java.version"));
+        fields.put("d", "openapi-core@" + OPENAPI_CORE_VERSION);
+        // This line generates the SDK V1 entry, so the generation field is 1.
+        fields.put("sg", "1");
+        fields.put("a", detectedAgents());
+        fields.put("ac", asyncCall == null || asyncCall.isEmpty() ? "u" : asyncCall);
+        fields.put("cp", credentialPath(credentialType, providerName, credentialPathSnapshot));
+        return fields;
+    }
+
+    /**
+     * Official keys whose values are comma separated lists; commas are structural.
+     */
+    private static final java.util.Set<String> userAgentListFields = new java.util.HashSet<String>(
+            java.util.Arrays.asList("a", "f", "cp"));
+
+    /**
+     * Official keys whose values are single enum codes reported as "u" when unknown.
+     */
+    private static final java.util.Set<String> userAgentEnumFields = new java.util.HashSet<String>(
+            java.util.Arrays.asList("sg", "cs", "cm", "ac"));
+
+    /**
+     * Report whether text can be written into a User-Agent segment: it must not
+     * contain Unicode control characters or unpaired surrogates.
+     */
+    private static boolean isValidUserAgentText(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char current = value.charAt(i);
+            if (Character.isHighSurrogate(current)) {
+                if (i + 1 >= value.length() || !Character.isLowSurrogate(value.charAt(i + 1))) {
+                    return false;
+                }
+                i++;
+                continue;
+            }
+            if (Character.isLowSurrogate(current)) {
+                return false;
+            }
+            if (Character.getType(current) == Character.CONTROL) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String formatUserAgentFields(java.util.Map<String, String> fields) {
+        java.util.List<String> keys = new java.util.ArrayList<String>(fields.keySet());
+        java.util.Collections.sort(keys);
+        StringBuilder sb = new StringBuilder();
+        for (String key : keys) {
+            String value = fields.get(key);
+            if (key == null || key.isEmpty() || value == null || value.isEmpty()) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append(";");
+            }
+            int pairStart = sb.length();
+            sb.append(key).append("=");
+            if (!appendUserAgentOfficialValue(sb, key, value)) {
+                if (userAgentEnumFields.contains(key)) {
+                    sb.append('u');
+                } else {
+                    sb.setLength(pairStart);
+                    if (sb.length() > 0 && sb.charAt(sb.length() - 1) == ';') {
+                        sb.setLength(sb.length() - 1);
+                    }
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    private static boolean appendUserAgentOfficialValue(StringBuilder sb, String key, String value) {
+        if (userAgentListFields.contains(key)) {
+            String[] parts = value.split(",", -1);
+            for (String part : parts) {
+                if (!isValidUserAgentText(part)) {
+                    return false;
+                }
+            }
+            for (int i = 0; i < parts.length; i++) {
+                if (i > 0) {
+                    sb.append(',');
+                }
+                appendUserAgentFieldValue(sb, parts[i]);
+            }
+            return true;
+        }
+        if (!isValidUserAgentText(value)) {
+            return false;
+        }
+        appendUserAgentFieldValue(sb, value);
+        return true;
+    }
+
+    private static String encodeUserAgentCaller(String value) {
+        if (value == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < value.length(); i++) {
+            int cp = value.codePointAt(i);
+            if (Character.charCount(cp) == 2) {
+                i++;
+            }
+            switch (cp) {
+                case '%': sb.append("%25"); continue;
+                case '(': sb.append("%28"); continue;
+                case ')': sb.append("%29"); continue;
+                case '\\': sb.append("%5C"); continue;
+                default: break;
+            }
+            if (cp >= 0x20 && cp <= 0x7E) {
+                sb.append((char) cp);
+            } else {
+                appendPercentBytes(sb, new String(Character.toChars(cp)));
+            }
+        }
+        return sb.toString();
+    }
+
+    private static void appendUserAgentFieldValue(StringBuilder sb, String value) {
+        byte[] bytes = value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        for (byte b : bytes) {
+            int code = b & 0xFF;
+            if (isUserAgentFieldLiteral(code)) {
+                sb.append((char) code);
+            } else {
+                sb.append('%').append(Character.toUpperCase(Character.forDigit((code >> 4) & 0xF, 16)))
+                        .append(Character.toUpperCase(Character.forDigit(code & 0xF, 16)));
+            }
+        }
+    }
+
+    private static boolean isUserAgentFieldLiteral(int code) {
+        if (code >= 'a' && code <= 'z') return true;
+        if (code >= 'A' && code <= 'Z') return true;
+        if (code >= '0' && code <= '9') return true;
+        return "._~:/+@-".indexOf(code) >= 0;
+    }
+
+    private static void appendPercentBytes(StringBuilder sb, String text) {
+        byte[] bytes = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        for (byte b : bytes) {
+            int code = b & 0xFF;
+            sb.append('%').append(Character.toUpperCase(Character.forDigit((code >> 4) & 0xF, 16)))
+                    .append(Character.toUpperCase(Character.forDigit(code & 0xF, 16)));
+        }
+    }
+
     public String getUserAgent() throws Exception {
         String userAgent = com.aliyun.teautil.Common.getUserAgent(_userAgent);
         return userAgent;
@@ -1860,5 +2302,48 @@ public class Client {
             return new TeaUnretryableException(lastRequest);
         }
         return new TeaUnretryableException(lastRequest, lastException);
+    }
+
+    /**
+     * Credential handed to the SPI gateway after one acquisition so signing and
+     * the User-Agent {@code cp} snapshot come from the same credential material.
+     */
+    private static final class FrozenCredential extends com.aliyun.credentials.Client {
+        private final com.aliyun.credentials.models.CredentialModel model;
+
+        FrozenCredential(com.aliyun.credentials.models.CredentialModel model) {
+            super((com.aliyun.credentials.provider.AlibabaCloudCredentialsProvider) null);
+            this.model = model;
+        }
+
+        @Override
+        public com.aliyun.credentials.models.CredentialModel getCredential() {
+            return model;
+        }
+
+        @Override
+        public String getAccessKeyId() {
+            return model == null ? null : model.accessKeyId;
+        }
+
+        @Override
+        public String getAccessKeySecret() {
+            return model == null ? null : model.accessKeySecret;
+        }
+
+        @Override
+        public String getSecurityToken() {
+            return model == null ? null : model.securityToken;
+        }
+
+        @Override
+        public String getType() {
+            return model == null ? null : model.type;
+        }
+
+        @Override
+        public String getBearerToken() {
+            return model == null ? null : model.bearerToken;
+        }
     }
 }

@@ -24,6 +24,25 @@ public class ClientTest {
     @Rule
     public WireMockRule wireMock = new WireMockRule();
 
+    private static String credentialBlock() throws Exception {
+        // credentials-java 1.0.8 reports the static parameter source plus the
+        // STS material (p,t); artifacts predating the snapshot field report
+        // nothing and the UA degrades to the actual type (u,t). Both are
+        // correct for their producer, so the stub follows the resolved jar.
+        String snapshot = null;
+        try {
+            com.aliyun.credentials.models.CredentialModel.class.getField("credentialPath");
+            snapshot = "p,t";
+        } catch (NoSuchFieldException ignored) {
+            // Older released artifact without the snapshot field.
+        }
+        return " " + Client.ACUA_PREFIX + " (" + UserAgentTestAccess.formatUserAgentFields(UserAgentTestAccess.officialUserAgentFields("n", "sts", "static_sts", snapshot)) + ")";
+    }
+
+    private static String officialBlock() throws Exception {
+        return " " + Client.ACUA_PREFIX + " (" + UserAgentTestAccess.formatUserAgentFields(UserAgentTestAccess.officialUserAgentFields("n", "anonymous", null)) + ")";
+    }
+
     @Test
     public void testConfig() throws Exception {
         GlobalParameters globalParameters = GlobalParameters.build(TeaConverter.buildMap(
@@ -314,7 +333,7 @@ public class ClientTest {
                 .withHeader("host", matching("localhost:[0-9]+"))
                 .withHeader("x-acs-version", equalTo("2022-06-01"))
                 .withHeader("x-acs-action", equalTo("TestAPI"))
-                .withHeader("user-agent", matching("AlibabaCloud.+tea-util/0.2.26 TeaDSL/1 config.userAgent"))
+                .withHeader("user-agent", equalTo(com.aliyun.teautil.Common.getUserAgent(null) + credentialBlock() + " acuc/0.1 (config.userAgent)"))
                 .withHeader("content-type", equalTo("application/x-www-form-urlencoded"))
                 .willReturn(aResponse().withStatus(200).withBody(responseBody)
                         .withHeader("x-acs-request-id", "A45EE076-334D-5012-9746-A8F828D20FD4")));
@@ -355,6 +374,129 @@ public class ClientTest {
             Assert.assertEquals("Please set up the credentials correctly. If you are setting them through environment variables, please ensure that ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET are set correctly. See https://help.aliyun.com/zh/sdk/developer-reference/configure-the-alibaba-cloud-accesskey-environment-variable-on-linux-macos-and-windows-systems for more details.", e.getMessage());
             Assert.assertEquals("InvalidCredentials", e.getCode());
         }
+    }
+
+    @Test
+    public void testCallApiDirectConfigAccessKeyReportsParameterPath() throws Exception {
+        Config config = ClientTest.createConfig();
+        config.protocol = "HTTP";
+        config.endpoint = "localhost:" + wireMock.port();
+        config.securityToken = null;
+        config.type = null;
+        config.userAgent = "example";
+        Client client = new Client(config);
+        Params params = Params.build(TeaConverter.buildMap(
+                new TeaPair("action", "TestAPI"),
+                new TeaPair("version", "2022-06-01"),
+                new TeaPair("protocol", "HTTPS"),
+                new TeaPair("pathname", "/"),
+                new TeaPair("method", "POST"),
+                new TeaPair("authType", "AK"),
+                new TeaPair("style", "RPC"),
+                new TeaPair("reqBodyType", "formData"),
+                new TeaPair("bodyType", "json")
+        ));
+        stubFor(post(anyUrl()).willReturn(aResponse().withStatus(200)
+                .withBody("{\"AppId\":\"test\"}")
+                .withHeader("x-acs-request-id", "A45EE076-334D-5012-9746-A8F828D20FD4")));
+        client.callApi(params, ClientTest.createOpenApiRequest(), ClientTest.createRuntimeOptions());
+        List<com.github.tomakehurst.wiremock.verification.LoggedRequest> sent = wireMock.findAll(postRequestedFor(anyUrl()));
+        Assert.assertEquals(1, sent.size());
+        String ua = sent.get(0).getHeader("user-agent");
+        String expectedCp;
+        try {
+            com.aliyun.credentials.models.CredentialModel.class.getField("credentialPath");
+            expectedCp = "p,a";
+        } catch (NoSuchFieldException ignored) {
+            expectedCp = "u,a";
+        }
+        Assert.assertTrue("expected cp=" + expectedCp + " and ac=n, got: " + ua,
+                ua.contains(";ac=n;cp=" + expectedCp + ";"));
+        Assert.assertTrue("expected acuc caller block, got: " + ua, ua.contains("acuc/0.1 (example)"));
+        Assert.assertFalse("direct Config AK must not degrade to a bare cp=u: " + ua, ua.contains("cp=u;"));
+    }
+
+    @Test
+    public void testCallApiAnonymousDirectConfigAccessKeyReportsNoCredential() throws Exception {
+        Config config = ClientTest.createConfig();
+        config.protocol = "HTTP";
+        config.endpoint = "localhost:" + wireMock.port();
+        config.securityToken = null;
+        config.type = null;
+        config.userAgent = "example";
+        Client client = new Client(config);
+        Params params = Params.build(TeaConverter.buildMap(
+                new TeaPair("action", "TestAPI"),
+                new TeaPair("version", "2022-06-01"),
+                new TeaPair("protocol", "HTTPS"),
+                new TeaPair("pathname", "/"),
+                new TeaPair("method", "POST"),
+                new TeaPair("authType", "Anonymous"),
+                new TeaPair("style", "RPC"),
+                new TeaPair("reqBodyType", "formData"),
+                new TeaPair("bodyType", "json")
+        ));
+        stubFor(post(anyUrl()).willReturn(aResponse().withStatus(200)
+                .withBody("{\"AppId\":\"test\"}")
+                .withHeader("x-acs-request-id", "A45EE076-334D-5012-9746-A8F828D20FD4")));
+        client.callApi(params, ClientTest.createOpenApiRequest(), ClientTest.createRuntimeOptions());
+        List<com.github.tomakehurst.wiremock.verification.LoggedRequest> sent = wireMock.findAll(postRequestedFor(anyUrl()));
+        Assert.assertEquals(1, sent.size());
+        String ua = sent.get(0).getHeader("user-agent");
+        Assert.assertTrue("expected cp=n and ac=n, got: " + ua, ua.contains(";ac=n;cp=n;"));
+        Assert.assertTrue("expected acuc caller block, got: " + ua, ua.contains("acuc/0.1 (example)"));
+        Assert.assertFalse("anonymous must not report parameter path: " + ua, ua.contains("cp=p"));
+        Assert.assertFalse("anonymous must not report credential path: " + ua, ua.contains("cp=u"));
+    }
+
+    private Params anonymousParams() throws Exception {
+        return Params.build(TeaConverter.buildMap(
+                new TeaPair("action", "TestAPI"),
+                new TeaPair("version", "2022-06-01"),
+                new TeaPair("protocol", "HTTPS"),
+                new TeaPair("pathname", "/"),
+                new TeaPair("method", "POST"),
+                new TeaPair("authType", "Anonymous"),
+                new TeaPair("style", "RPC"),
+                new TeaPair("reqBodyType", "formData"),
+                new TeaPair("bodyType", "json")
+        ));
+    }
+
+    private Client anonymousClient() throws Exception {
+        Config config = ClientTest.createConfig();
+        config.protocol = "HTTP";
+        config.endpoint = "localhost:" + wireMock.port();
+        config.securityToken = null;
+        config.type = null;
+        config.userAgent = "example";
+        return new Client(config);
+    }
+
+    @Test
+    public void testCallApiAnonymousReportsInjectedBearer() throws Exception {
+        Client client = anonymousClient();
+        stubFor(post(anyUrl()).willReturn(aResponse().withStatus(200)
+                .withBody("{\"AppId\":\"test\"}")
+                .withHeader("x-acs-request-id", "A45EE076-334D-5012-9746-A8F828D20FD4")));
+        OpenApiRequest request = ClientTest.createOpenApiRequest();
+        request.headers.put("Authorization", "Bearer token-value");
+        client.callApi(anonymousParams(), request, ClientTest.createRuntimeOptions());
+        String ua = wireMock.findAll(postRequestedFor(anyUrl())).get(0).getHeader("user-agent");
+        Assert.assertTrue("expected injected bearer cp=u,b, got: " + ua, ua.contains(";cp=u,b;"));
+    }
+
+    @Test
+    public void testCallApiAnonymousReportsInjectedIdToken() throws Exception {
+        Client client = anonymousClient();
+        stubFor(post(anyUrl()).willReturn(aResponse().withStatus(200)
+                .withBody("{\"AppId\":\"test\"}")
+                .withHeader("x-acs-request-id", "A45EE076-334D-5012-9746-A8F828D20FD4")));
+        OpenApiRequest request = ClientTest.createOpenApiRequest();
+        request.headers.put("x-acs-zero-trust-idtoken", "id-token-value");
+        client.callApi(anonymousParams(), request, ClientTest.createRuntimeOptions());
+        String ua = wireMock.findAll(postRequestedFor(anyUrl())).get(0).getHeader("user-agent");
+        Assert.assertTrue("expected injected id token cp=u,d, got: " + ua, ua.contains(";cp=u,d;"));
     }
 
     @Test
@@ -399,7 +541,7 @@ public class ClientTest {
                 .withHeader("host", matching("localhost:[0-9]+"))
                 .withHeader("x-acs-version", equalTo("2022-06-01"))
                 .withHeader("x-acs-action", equalTo("TestAPI"))
-                .withHeader("user-agent", matching("AlibabaCloud.+tea-util/0.2.26 TeaDSL/1 config.userAgent"))
+                .withHeader("user-agent", equalTo(com.aliyun.teautil.Common.getUserAgent(null) + officialBlock() + " acuc/0.1 (config.userAgent)"))
                 .withHeader("content-type", equalTo("application/x-www-form-urlencoded"))
                 .willReturn(aResponse().withStatus(200).withBody(responseBody)
                         .withHeader("x-acs-request-id", "A45EE076-334D-5012-9746-A8F828D20FD4")));
@@ -510,7 +652,7 @@ public class ClientTest {
                 .withHeader("authorization", matching("acs ak:.+"))
                 .withHeader("x-acs-version", equalTo("2022-06-01"))
                 .withHeader("x-acs-action", equalTo("TestAPI"))
-                .withHeader("user-agent", matching("AlibabaCloud.+tea-util/0.2.26 TeaDSL/1 config.userAgent"))
+                .withHeader("user-agent", equalTo(com.aliyun.teautil.Common.getUserAgent(null) + credentialBlock() + " acuc/0.1 (config.userAgent)"))
                 .withHeader("content-type", equalTo("application/x-www-form-urlencoded"))
                 .willReturn(aResponse().withStatus(200).withBody(responseBody)
                         .withHeader("x-acs-request-id", "A45EE076-334D-5012-9746-A8F828D20FD4")));
@@ -634,7 +776,7 @@ public class ClientTest {
                 .withHeader("x-acs-signature-version", equalTo("1.0"))
                 .withHeader("x-acs-version", equalTo("2022-06-01"))
                 .withHeader("x-acs-action", equalTo("TestAPI"))
-                .withHeader("user-agent", matching("AlibabaCloud.+tea-util/0.2.26 TeaDSL/1 config.userAgent"))
+                .withHeader("user-agent", equalTo(com.aliyun.teautil.Common.getUserAgent(null) + officialBlock() + " acuc/0.1 (config.userAgent)"))
                 .withHeader("content-type", equalTo("application/json; charset=UTF-8"))
                 .willReturn(aResponse().withStatus(200).withBody(responseBody)
                         .withHeader("x-acs-request-id", "A45EE076-334D-5012-9746-A8F828D20FD4")));
@@ -741,7 +883,7 @@ public class ClientTest {
                 .withHeader("Authorization", matching("ACS3-HMAC-SHA256 Credential=ak,SignedHeaders=content-type;host;" +
                         "x-acs-accesskey-id;x-acs-action;x-acs-content-sha256;x-acs-credentials-provider;x-acs-date;x-acs-security-token;" +
                         "x-acs-signature-nonce;x-acs-version,Signature=.+"))
-                .withHeader("user-agent", matching("AlibabaCloud.+tea-util/0.2.26 TeaDSL/1 config.userAgent"))
+                .withHeader("user-agent", equalTo(com.aliyun.teautil.Common.getUserAgent(null) + credentialBlock() + " acuc/0.1 (config.userAgent)"))
                 .withHeader("content-type", equalTo("application/x-www-form-urlencoded"))
                 .willReturn(aResponse().withStatus(200).withBody(responseBody)
                         .withHeader("x-acs-request-id", "A45EE076-334D-5012-9746-A8F828D20FD4")));
@@ -819,7 +961,7 @@ public class ClientTest {
                 .withHeader("x-acs-signature-nonce", matching(".+"))
                 .withHeader("x-acs-content-sha256", matching(".+"))
                 .withHeader("accept", matching("application/json"))
-                .withHeader("user-agent", matching("AlibabaCloud.+tea-util/0.2.26 TeaDSL/1 config.userAgent"))
+                .withHeader("user-agent", equalTo(com.aliyun.teautil.Common.getUserAgent(null) + officialBlock() + " acuc/0.1 (config.userAgent)"))
                 .withHeader("content-type", equalTo("application/json; charset=UTF-8"))
                 .willReturn(aResponse().withStatus(200).withBody(responseBody)
                         .withHeader("x-acs-request-id", "A45EE076-334D-5012-9746-A8F828D20FD4")));
@@ -929,7 +1071,7 @@ public class ClientTest {
                 .withHeader("Authorization", matching("ACS3-HMAC-SHA256 Credential=ak,SignedHeaders=content-type;host;" +
                         "x-acs-accesskey-id;x-acs-action;x-acs-content-sha256;x-acs-credentials-provider;x-acs-date;x-acs-security-token;" +
                         "x-acs-signature-nonce;x-acs-version,Signature=.+"))
-                .withHeader("user-agent", matching("AlibabaCloud.+tea-util/0.2.26 TeaDSL/1 config.userAgent"))
+                .withHeader("user-agent", equalTo(com.aliyun.teautil.Common.getUserAgent(null) + credentialBlock() + " acuc/0.1 (config.userAgent)"))
                 .withHeader("content-type", equalTo("application/x-www-form-urlencoded"))
                 .willReturn(aResponse().withStatus(200).withBody(responseBody)
                         .withHeader("x-acs-request-id", "A45EE076-334D-5012-9746-A8F828D20FD4")));
@@ -1007,7 +1149,7 @@ public class ClientTest {
                 .withHeader("x-acs-signature-nonce", matching(".+"))
                 .withHeader("x-acs-content-sha256", matching(".+"))
                 .withHeader("accept", matching("application/json"))
-                .withHeader("user-agent", matching("AlibabaCloud.+tea-util/0.2.26 TeaDSL/1 config.userAgent"))
+                .withHeader("user-agent", equalTo(com.aliyun.teautil.Common.getUserAgent(null) + officialBlock() + " acuc/0.1 (config.userAgent)"))
                 .withHeader("content-type", equalTo("application/json; charset=UTF-8"))
                 .willReturn(aResponse().withStatus(200).withBody(responseBody)
                         .withHeader("x-acs-request-id", "A45EE076-334D-5012-9746-A8F828D20FD4")));

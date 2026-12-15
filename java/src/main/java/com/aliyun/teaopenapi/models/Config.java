@@ -318,6 +318,12 @@ public class Config extends TeaModel {
     @NameInMap("ipv4Only")
     public Boolean ipv4Only;
 
+    /**
+     * <p>disable SDK-side User-Agent insights: skip the SDK default UA environment detection and acua/acuc generation, keeping the legacy User-Agent prefix and appending the configured userAgent verbatim</p>
+     */
+    @NameInMap("disableSdkUserAgentInsights")
+    public Boolean disableSdkUserAgentInsights;
+
     public static Config build(java.util.Map<String, ?> map) throws Exception {
         Config self = new Config();
         return TeaModel.build(map, self);
@@ -618,6 +624,15 @@ public class Config extends TeaModel {
     }
     public Boolean getIpv4Only() {
         return this.ipv4Only;
+    }
+
+    public Config setDisableSdkUserAgentInsights(Boolean disableSdkUserAgentInsights) {
+        this.disableSdkUserAgentInsights = disableSdkUserAgentInsights;
+        return this;
+    }
+
+    public Boolean getDisableSdkUserAgentInsights() {
+        return this.disableSdkUserAgentInsights;
     }
 
 }
