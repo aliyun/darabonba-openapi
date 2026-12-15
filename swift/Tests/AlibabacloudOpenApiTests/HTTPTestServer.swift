@@ -5,7 +5,7 @@ import Glibc
 import Darwin
 #endif
 
-// 支持一个 HTTP 请求及完整 Content-Length/chunked 请求体。
+// 支持一个或多个 HTTP 请求及完整 Content-Length/chunked 请求体。
 // 未指定响应体时回显收到的请求。
 final class HTTPTestServer {
     let port: Int
@@ -13,6 +13,7 @@ final class HTTPTestServer {
     private let finished = DispatchGroup()
 
     init(body: String? = nil, statusCode: Int = 200, contentType: String = "application/json",
+         connections: Int = 1,
          onRequest: ((String, Data) -> Void)? = nil) throws {
         #if os(Linux)
         let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
@@ -27,7 +28,7 @@ final class HTTPTestServer {
         let bound = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, length) }
         }
-        guard bound == 0, listen(fd, 1) == 0 else {
+        guard bound == 0, listen(fd, Int32(max(1, connections))) == 0 else {
             close(fd)
             throw POSIXError(.EADDRINUSE)
         }
@@ -44,41 +45,72 @@ final class HTTPTestServer {
         finished.enter()
         DispatchQueue.global().async {
             defer { finished.leave() }
-            let connection = accept(fd, nil, nil)
-            guard connection >= 0 else { return }
-            defer { close(connection) }
-            var timeout = timeval(tv_sec: 3, tv_usec: 0)
-            setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-            #if !os(Linux)
-            var noSignal: Int32 = 1
-            setsockopt(connection, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
-            #endif
-            var request = Data()
-            var buffer = [UInt8](repeating: 0, count: 4096)
-            while request.count < 1_048_576 {
-                let count = recv(connection, &buffer, buffer.count, 0)
-                guard count > 0 else { return }
-                request.append(contentsOf: buffer.prefix(count))
-                if let (headers, content) = Self.parseRequest(request) {
-                    onRequest?(headers, content)
-                    break
-                }
-            }
-            let payload = body.map { Data($0.utf8) } ?? request
-            var response = Data("HTTP/1.1 \(statusCode) Mock\r\nContent-Length: \(payload.count)\r\nContent-Type: \(contentType)\r\nX-Mock: tea\r\nConnection: close\r\n\r\n".utf8)
-            response.append(payload)
-            response.withUnsafeBytes { bytes in
-                var sent = 0
-                while sent < bytes.count {
-                    #if os(Linux)
-                    let count = send(connection, bytes.baseAddress!.advanced(by: sent), bytes.count - sent, Int32(MSG_NOSIGNAL))
-                    #else
-                    let count = send(connection, bytes.baseAddress!.advanced(by: sent), bytes.count - sent, 0)
+            while true {
+                let connection = accept(fd, nil, nil)
+                guard connection >= 0 else { return }
+                finished.enter()
+                DispatchQueue.global().async {
+                    defer {
+                        close(connection)
+                        finished.leave()
+                    }
+                    var timeout = timeval(tv_sec: 5, tv_usec: 0)
+                    setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+                    #if !os(Linux)
+                    var noSignal: Int32 = 1
+                    setsockopt(connection, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
                     #endif
-                    guard count > 0 else { return }
-                    sent += count
+                    var request = Data()
+                    var buffer = [UInt8](repeating: 0, count: 4096)
+                    var continued = false
+                    while request.count < 1_048_576 {
+                        let count = recv(connection, &buffer, buffer.count, 0)
+                        guard count > 0 else { return }
+                        request.append(contentsOf: buffer.prefix(count))
+                        // URLSession upload tasks may wait for "100 Continue"
+                        // before sending the body; answer the expectation or the
+                        // client and this reader deadlock until the recv timeout.
+                        if !continued, Self.expectsContinue(request) {
+                            continued = true
+                            guard Self.sendAll(connection, Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)) else { return }
+                        }
+                        if let (headers, content) = Self.parseRequest(request) {
+                            onRequest?(headers, content)
+                            break
+                        }
+                    }
+                    let payload = body.map { Data($0.utf8) } ?? request
+                    var response = Data("HTTP/1.1 \(statusCode) Mock\r\nContent-Length: \(payload.count)\r\nContent-Type: \(contentType)\r\nX-Mock: tea\r\nConnection: close\r\n\r\n".utf8)
+                    response.append(payload)
+                    guard Self.sendAll(connection, response) else { return }
                 }
             }
+        }
+    }
+
+    private static func expectsContinue(_ request: Data) -> Bool {
+        let separator = Data("\r\n\r\n".utf8)
+        guard let headerEnd = request.range(of: separator),
+              let headers = String(data: request[..<headerEnd.lowerBound], encoding: .utf8) else { return false }
+        return headers.components(separatedBy: "\r\n").contains {
+            $0.lowercased().hasPrefix("expect:") && $0.lowercased().contains("100-continue")
+        }
+    }
+
+    @discardableResult
+    private static func sendAll(_ connection: Int32, _ data: Data) -> Bool {
+        data.withUnsafeBytes { bytes in
+            var sent = 0
+            while sent < bytes.count {
+                #if os(Linux)
+                let count = send(connection, bytes.baseAddress!.advanced(by: sent), bytes.count - sent, Int32(MSG_NOSIGNAL))
+                #else
+                let count = send(connection, bytes.baseAddress!.advanced(by: sent), bytes.count - sent, 0)
+                #endif
+                guard count > 0 else { return false }
+                sent += count
+            }
+            return true
         }
     }
 

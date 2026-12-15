@@ -812,7 +812,6 @@ namespace AlibabaCloud.OpenApiClient
             return defaultUserAgent;
         }
 
-
         internal static string GetDefaultUserAgent()
         {
             string OSVersion = Environment.OSVersion.ToString();

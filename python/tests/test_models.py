@@ -53,7 +53,7 @@ class TestConfig(unittest.TestCase):
 
     def test_legacy_positional_parameters(self):
         parameters = inspect.signature(Config).parameters
-        self.assertEqual(list(self.LEGACY_PARAMETERS) + ['oss_private_url'], list(parameters))
+        self.assertEqual(list(self.LEGACY_PARAMETERS) + ['oss_private_url', 'disable_sdk_user_agent_insights'], list(parameters))
         values = [object() for _ in self.LEGACY_PARAMETERS]
         # 覆盖所有旧位置参数前缀，并验证新字段可与旧位置参数混用。
         for count in range(len(values) + 1):

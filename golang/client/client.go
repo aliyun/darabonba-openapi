@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/alibabacloud-go/darabonba-openapi/v2/internal/useragent"
 	"os"
 	"strings"
 
@@ -17,49 +18,51 @@ import (
 )
 
 type Config = models.Config
+
 type GlobalParameters = models.GlobalParameters
 type Params = models.Params
 type OpenApiRequest = models.OpenApiRequest
 type Client struct {
-	DisableSDKError      *bool
-	EnableValidate       *bool
-	Endpoint             *string
-	RegionId             *string
-	Protocol             *string
-	Method               *string
-	UserAgent            *string
-	EndpointRule         *string
-	EndpointMap          map[string]*string
-	Suffix               *string
-	EndpointSuffix       *string
-	ReadTimeout          *int
-	ConnectTimeout       *int
-	HttpProxy            *string
-	HttpsProxy           *string
-	Socks5Proxy          *string
-	Socks5NetWork        *string
-	NoProxy              *string
-	Network              *string
-	ProductId            *string
-	MaxIdleConns         *int
-	EndpointType         *string
-	OpenPlatformEndpoint *string
-	OssPrivateUrl        *string
-	Credential           credential.Credential
-	SignatureVersion     *string
-	SignatureAlgorithm   *string
-	Headers              map[string]*string
-	Spi                  spi.ClientInterface
-	GlobalParameters     *openapiutil.GlobalParameters
-	Key                  *string
-	Cert                 *string
-	Ca                   *string
-	DisableHttp2         *bool
-	RetryOptions         *dara.RetryOptions
-	HttpClient           dara.HttpClient
-	TlsMinVersion        *string
-	Ipv4Only             *bool
-	AttributeMap         *spi.AttributeMap
+	DisableSDKError             *bool
+	EnableValidate              *bool
+	Endpoint                    *string
+	RegionId                    *string
+	Protocol                    *string
+	Method                      *string
+	UserAgent                   *string
+	DisableSdkUserAgentInsights *bool
+	EndpointRule                *string
+	EndpointMap                 map[string]*string
+	Suffix                      *string
+	EndpointSuffix              *string
+	ReadTimeout                 *int
+	ConnectTimeout              *int
+	HttpProxy                   *string
+	HttpsProxy                  *string
+	Socks5Proxy                 *string
+	Socks5NetWork               *string
+	NoProxy                     *string
+	Network                     *string
+	ProductId                   *string
+	MaxIdleConns                *int
+	EndpointType                *string
+	OpenPlatformEndpoint        *string
+	OssPrivateUrl               *string
+	Credential                  credential.Credential
+	SignatureVersion            *string
+	SignatureAlgorithm          *string
+	Headers                     map[string]*string
+	Spi                         spi.ClientInterface
+	GlobalParameters            *openapiutil.GlobalParameters
+	Key                         *string
+	Cert                        *string
+	Ca                          *string
+	DisableHttp2                *bool
+	RetryOptions                *dara.RetryOptions
+	HttpClient                  dara.HttpClient
+	TlsMinVersion               *string
+	Ipv4Only                    *bool
+	AttributeMap                *spi.AttributeMap
 }
 
 // Description:
@@ -119,6 +122,8 @@ func (client *Client) Init(config *openapiutil.Config) (_err error) {
 	} else {
 		client.UserAgent = config.UserAgent
 	}
+
+	client.DisableSdkUserAgentInsights = config.DisableSdkUserAgentInsights
 
 	if dara.IsNil(config.EndpointSuffix) || dara.StringValue(config.EndpointSuffix) == "" {
 		client.EndpointSuffix = dara.String(os.Getenv("ALIBABA_CLOUD_ENDPOINT_SUFFIX"))
@@ -276,7 +281,6 @@ func (client *Client) DoRPCRequest(action *string, version *string, protocol *st
 				"host":          requestEndpoint,
 				"x-acs-version": version,
 				"x-acs-action":  action,
-				"user-agent":    openapiutil.GetUserAgent(client.UserAgent),
 			}, globalHeaders,
 				extendsHeaders,
 				request.Headers)
@@ -285,7 +289,6 @@ func (client *Client) DoRPCRequest(action *string, version *string, protocol *st
 				"host":          requestEndpoint,
 				"x-acs-version": version,
 				"x-acs-action":  action,
-				"user-agent":    openapiutil.GetUserAgent(client.UserAgent),
 			}, globalHeaders,
 				extendsHeaders,
 				request.Headers,
@@ -300,6 +303,7 @@ func (client *Client) DoRPCRequest(action *string, version *string, protocol *st
 			request_.Headers["content-type"] = dara.String("application/x-www-form-urlencoded")
 		}
 
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(authType) != "Anonymous" {
 			if dara.IsNil(client.Credential) {
 				_err = &ClientError{
@@ -324,6 +328,7 @@ func (client *Client) DoRPCRequest(action *string, version *string, protocol *st
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -360,6 +365,7 @@ func (client *Client) DoRPCRequest(action *string, version *string, protocol *st
 
 		}
 
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("a"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
 		response_, _err = dara.DoRequest(request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -497,7 +503,6 @@ func (client *Client) DoROARequest(action *string, version *string, protocol *st
 			"x-acs-signature-version": dara.String("1.0"),
 			"x-acs-version":           version,
 			"x-acs-action":            action,
-			"user-agent":              openapiutil.GetUserAgent(client.UserAgent),
 		}, globalHeaders,
 			extendsHeaders,
 			request.Headers)
@@ -514,6 +519,7 @@ func (client *Client) DoROARequest(action *string, version *string, protocol *st
 				request.Query)
 		}
 
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(authType) != "Anonymous" {
 			if dara.IsNil(client.Credential) {
 				_err = &ClientError{
@@ -538,6 +544,7 @@ func (client *Client) DoROARequest(action *string, version *string, protocol *st
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -566,6 +573,7 @@ func (client *Client) DoROARequest(action *string, version *string, protocol *st
 
 		}
 
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("a"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
 		response_, _err = dara.DoRequest(request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -703,7 +711,6 @@ func (client *Client) DoROARequestWithForm(action *string, version *string, prot
 			"x-acs-signature-version": dara.String("1.0"),
 			"x-acs-version":           version,
 			"x-acs-action":            action,
-			"user-agent":              openapiutil.GetUserAgent(client.UserAgent),
 		}, globalHeaders,
 			extendsHeaders,
 			request.Headers)
@@ -721,6 +728,7 @@ func (client *Client) DoROARequestWithForm(action *string, version *string, prot
 				request.Query)
 		}
 
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(authType) != "Anonymous" {
 			if dara.IsNil(client.Credential) {
 				_err = &ClientError{
@@ -745,6 +753,7 @@ func (client *Client) DoROARequestWithForm(action *string, version *string, prot
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -773,6 +782,7 @@ func (client *Client) DoROARequestWithForm(action *string, version *string, prot
 
 		}
 
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("a"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
 		response_, _err = dara.DoRequest(request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -963,7 +973,6 @@ func (client *Client) DoRequest(params *openapiutil.Params, request *openapiutil
 			"host":                  requestEndpoint,
 			"x-acs-version":         params.Version,
 			"x-acs-action":          params.Action,
-			"user-agent":            openapiutil.GetUserAgent(client.UserAgent),
 			"x-acs-date":            openapiutil.GetTimestamp(),
 			"x-acs-signature-nonce": openapiutil.GetNonce(),
 			"accept":                dara.String("application/json"),
@@ -1035,6 +1044,7 @@ func (client *Client) DoRequest(params *openapiutil.Params, request *openapiutil
 		}
 
 		request_.Headers["x-acs-content-sha256"] = dara.String(hex.EncodeToString(hashedRequestPayload))
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(params.AuthType) != "Anonymous" {
 			if dara.IsNil(client.Credential) {
 				_err = &ClientError{
@@ -1059,6 +1069,7 @@ func (client *Client) DoRequest(params *openapiutil.Params, request *openapiutil
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -1095,6 +1106,7 @@ func (client *Client) DoRequest(params *openapiutil.Params, request *openapiutil
 			}
 		}
 
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("a"), params.AuthType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
 		if isWebSocket {
 			streamHandler := &websocketutils.StreamHandler{
 				UserHandler: wsHandler,
@@ -1260,14 +1272,27 @@ func (client *Client) Execute(params *openapiutil.Params, request *openapiutil.O
 
 		}
 
+		mergedHeaders := dara.Merge(globalHeaders,
+			extendsHeaders,
+			request.Headers,
+			headers)
+		uaCredential, _err := useragent.CredentialSnapshot(client.Credential, params.AuthType)
+		if _err != nil {
+			retriesAttempted++
+			retryPolicyContext = &dara.RetryPolicyContext{
+				RetriesAttempted: retriesAttempted,
+				HttpRequest:      request_,
+				HttpResponse:     response_,
+				Exception:        _err,
+			}
+			_resultErr = _err
+			continue
+		}
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(mergedHeaders, client.UserAgent, client.DisableSdkUserAgentInsights,
+			dara.String("a"), params.AuthType, useragent.CredentialSnapshotType(uaCredential), useragent.CredentialModelPath(uaCredential))
 		requestContext := &spi.InterceptorContextRequest{
-			Headers: dara.Merge(globalHeaders,
-				extendsHeaders,
-				request.Headers,
-				headers),
-			Query: dara.Merge(globalQueries,
-				extendsQueries,
-				request.Query),
+			Headers:            mergedHeaders,
+			Query:              dara.Merge(globalQueries, extendsQueries, request.Query),
 			Body:               request.Body,
 			Stream:             request.Stream,
 			HostMap:            request.HostMap,
@@ -1281,10 +1306,10 @@ func (client *Client) Execute(params *openapiutil.Params, request *openapiutil.O
 			BodyType:           params.BodyType,
 			ReqBodyType:        params.ReqBodyType,
 			Style:              params.Style,
-			Credential:         client.Credential,
+			Credential:         uaCredential,
 			SignatureVersion:   client.SignatureVersion,
 			SignatureAlgorithm: client.SignatureAlgorithm,
-			UserAgent:          openapiutil.GetUserAgent(client.UserAgent),
+			UserAgent:          mergedHeaders["user-agent"],
 		}
 		configurationContext := &spi.InterceptorContextConfiguration{
 			RegionId:     client.RegionId,
@@ -1464,7 +1489,6 @@ func (client *Client) CallSSEApi(params *openapiutil.Params, request *openapiuti
 			"host":                  requestEndpoint,
 			"x-acs-version":         params.Version,
 			"x-acs-action":          params.Action,
-			"user-agent":            openapiutil.GetUserAgent(client.UserAgent),
 			"x-acs-date":            openapiutil.GetTimestamp(),
 			"x-acs-signature-nonce": openapiutil.GetNonce(),
 			"accept":                dara.String("application/json"),
@@ -1536,6 +1560,7 @@ func (client *Client) CallSSEApi(params *openapiutil.Params, request *openapiuti
 		}
 
 		request_.Headers["x-acs-content-sha256"] = dara.String(hex.EncodeToString(hashedRequestPayload))
+		var uaCredentialModel *credential.CredentialModel
 		if dara.StringValue(params.AuthType) != "Anonymous" {
 			credentialModel, _err := client.Credential.GetCredential()
 			if _err != nil {
@@ -1549,6 +1574,7 @@ func (client *Client) CallSSEApi(params *openapiutil.Params, request *openapiuti
 				_resultErr = _err
 				continue
 			}
+			uaCredentialModel = credentialModel
 
 			if !dara.IsNil(credentialModel.ProviderName) {
 				request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName
@@ -1575,6 +1601,7 @@ func (client *Client) CallSSEApi(params *openapiutil.Params, request *openapiuti
 
 		}
 
+		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("a"), params.AuthType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
 		response_, _err = dara.DoRequest(request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -1926,10 +1953,10 @@ func (client *Client) PostOSSObjectWithURL(ossPrivateUrl *string, bucketName *st
 		request_.Headers = map[string]*string{
 			"host":         dara.String(urlHost),
 			"date":         openapiutil.GetDateUTCString(),
-			"user-agent":   openapiutil.GetUserAgent(client.UserAgent),
 			"content-type": dara.String("multipart/form-data; boundary=" + boundary),
 		}
 		request_.Body = dara.ToFileForm(form, boundary)
+		useragent.ApplyUserAgentWithCredential(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, "n", client.Credential)
 		response_, _err = dara.DoRequest(request_, _runtime)
 		if _err != nil {
 			retriesAttempted++

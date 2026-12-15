@@ -1,5 +1,6 @@
 // This file is auto-generated, don't edit it. Thanks.
 
+using AlibabaCloud.OpenApiClient.Internal;
 using System;
 using System.IO;
 using System.Collections;
@@ -13,6 +14,7 @@ using AlibabaCloud.GatewaySpi.Models;
 using AlibabaCloud.OpenApiClient.Exceptions;
 using System.Threading;
 using Aliyun.Credentials.Models;
+using Aliyun.Credentials.Provider;
 
 namespace AlibabaCloud.OpenApiClient
 {
@@ -50,6 +52,8 @@ namespace AlibabaCloud.OpenApiClient
         protected string _cert;
         protected string _ca;
         protected bool? _disableHttp2;
+        protected bool? _disableSdkUserAgentInsights;
+
         protected Darabonba.RetryPolicy.RetryOptions _retryOptions;
         protected string _tlsMinVersion;
         protected AttributeMap _attributeMap;
@@ -137,6 +141,7 @@ namespace AlibabaCloud.OpenApiClient
             this._cert = config.Cert;
             this._ca = config.Ca;
             this._disableHttp2 = config.DisableHttp2;
+            this._disableSdkUserAgentInsights = config.DisableSdkUserAgentInsights;
             this._retryOptions = config.RetryOptions;
             this._tlsMinVersion = config.TlsMinVersion;
             this._ipv4Only = config.Ipv4Only;
@@ -275,7 +280,6 @@ namespace AlibabaCloud.OpenApiClient
                                 {"host", EndpointForRequest(request)},
                                 {"x-acs-version", version},
                                 {"x-acs-action", action},
-                                {"user-agent", Utils.GetUserAgent(_userAgent)},
                             },
                             globalHeaders,
                             extendsHeaders,
@@ -291,7 +295,6 @@ namespace AlibabaCloud.OpenApiClient
                                 {"host", EndpointForRequest(request)},
                                 {"x-acs-version", version},
                                 {"x-acs-action", action},
-                                {"user-agent", Utils.GetUserAgent(_userAgent)},
                             },
                             globalHeaders,
                             extendsHeaders,
@@ -306,6 +309,10 @@ namespace AlibabaCloud.OpenApiClient
                         Dictionary<string, object> tmp = Darabonba.Core.ToObject(Utils.Query(m));
                         request_.Body = Darabonba.Utils.StreamUtils.BytesReadable(Darabonba.Utils.FormUtils.ToFormString(tmp));
                         request_.Headers["content-type"] = "application/x-www-form-urlencoded";
+                    }
+                    if (authType == "Anonymous")
+                    {
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null);
                     }
                     if (authType != "Anonymous")
                     {
@@ -323,6 +330,8 @@ namespace AlibabaCloud.OpenApiClient
                             request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName;
                         }
                         string credentialType = credentialModel.Type;
+                        string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath);
                         if (credentialType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -622,7 +631,6 @@ namespace AlibabaCloud.OpenApiClient
                                 {"host", EndpointForRequest(request)},
                                 {"x-acs-version", version},
                                 {"x-acs-action", action},
-                                {"user-agent", Utils.GetUserAgent(_userAgent)},
                             },
                             globalHeaders,
                             extendsHeaders,
@@ -638,7 +646,6 @@ namespace AlibabaCloud.OpenApiClient
                                 {"host", EndpointForRequest(request)},
                                 {"x-acs-version", version},
                                 {"x-acs-action", action},
-                                {"user-agent", Utils.GetUserAgent(_userAgent)},
                             },
                             globalHeaders,
                             extendsHeaders,
@@ -653,6 +660,10 @@ namespace AlibabaCloud.OpenApiClient
                         Dictionary<string, object> tmp = Darabonba.Core.ToObject(Utils.Query(m));
                         request_.Body = Darabonba.Utils.StreamUtils.BytesReadable(Darabonba.Utils.FormUtils.ToFormString(tmp));
                         request_.Headers["content-type"] = "application/x-www-form-urlencoded";
+                    }
+                    if (authType == "Anonymous")
+                    {
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null);
                     }
                     if (authType != "Anonymous")
                     {
@@ -670,6 +681,8 @@ namespace AlibabaCloud.OpenApiClient
                             request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName;
                         }
                         string credentialType = credentialModel.Type;
+                        string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath);
                         if (credentialType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -959,7 +972,6 @@ namespace AlibabaCloud.OpenApiClient
                             {"x-acs-signature-version", "1.0"},
                             {"x-acs-version", version},
                             {"x-acs-action", action},
-                            {"user-agent", Utils.GetUserAgent(_userAgent)},
                         },
                         globalHeaders,
                         extendsHeaders,
@@ -984,6 +996,10 @@ namespace AlibabaCloud.OpenApiClient
                             request.Query
                         );
                     }
+                    if (authType == "Anonymous")
+                    {
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null);
+                    }
                     if (authType != "Anonymous")
                     {
                         if (_credential.IsNull())
@@ -1000,6 +1016,8 @@ namespace AlibabaCloud.OpenApiClient
                             request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName;
                         }
                         string credentialType = credentialModel.Type;
+                        string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath);
                         if (credentialType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -1286,7 +1304,6 @@ namespace AlibabaCloud.OpenApiClient
                             {"x-acs-signature-version", "1.0"},
                             {"x-acs-version", version},
                             {"x-acs-action", action},
-                            {"user-agent", Utils.GetUserAgent(_userAgent)},
                         },
                         globalHeaders,
                         extendsHeaders,
@@ -1311,6 +1328,10 @@ namespace AlibabaCloud.OpenApiClient
                             request.Query
                         );
                     }
+                    if (authType == "Anonymous")
+                    {
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null);
+                    }
                     if (authType != "Anonymous")
                     {
                         if (_credential.IsNull())
@@ -1327,6 +1348,8 @@ namespace AlibabaCloud.OpenApiClient
                             request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName;
                         }
                         string credentialType = credentialModel.Type;
+                        string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath);
                         if (credentialType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -1613,7 +1636,6 @@ namespace AlibabaCloud.OpenApiClient
                             {"x-acs-signature-version", "1.0"},
                             {"x-acs-version", version},
                             {"x-acs-action", action},
-                            {"user-agent", Utils.GetUserAgent(_userAgent)},
                         },
                         globalHeaders,
                         extendsHeaders,
@@ -1639,6 +1661,10 @@ namespace AlibabaCloud.OpenApiClient
                             request.Query
                         );
                     }
+                    if (authType == "Anonymous")
+                    {
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null);
+                    }
                     if (authType != "Anonymous")
                     {
                         if (_credential.IsNull())
@@ -1655,6 +1681,8 @@ namespace AlibabaCloud.OpenApiClient
                             request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName;
                         }
                         string credentialType = credentialModel.Type;
+                        string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath);
                         if (credentialType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -1940,7 +1968,6 @@ namespace AlibabaCloud.OpenApiClient
                             {"x-acs-signature-version", "1.0"},
                             {"x-acs-version", version},
                             {"x-acs-action", action},
-                            {"user-agent", Utils.GetUserAgent(_userAgent)},
                         },
                         globalHeaders,
                         extendsHeaders,
@@ -1966,6 +1993,10 @@ namespace AlibabaCloud.OpenApiClient
                             request.Query
                         );
                     }
+                    if (authType == "Anonymous")
+                    {
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null);
+                    }
                     if (authType != "Anonymous")
                     {
                         if (_credential.IsNull())
@@ -1982,6 +2013,8 @@ namespace AlibabaCloud.OpenApiClient
                             request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName;
                         }
                         string credentialType = credentialModel.Type;
+                        string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath);
                         if (credentialType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -2266,7 +2299,6 @@ namespace AlibabaCloud.OpenApiClient
                             {"host", EndpointForRequest(request)},
                             {"x-acs-version", params_.Version},
                             {"x-acs-action", params_.Action},
-                            {"user-agent", Utils.GetUserAgent(_userAgent)},
                             {"x-acs-date", Utils.GetTimestamp()},
                             {"x-acs-signature-nonce", Utils.GetNonce()},
                             {"accept", "application/json"},
@@ -2325,6 +2357,10 @@ namespace AlibabaCloud.OpenApiClient
                         }
                     }
                     request_.Headers["x-acs-content-sha256"] = Darabonba.Utils.BytesUtils.ToHex(hashedRequestPayload);
+                    if (params_.AuthType == "Anonymous")
+                    {
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", params_.AuthType, null, null);
+                    }
                     if (params_.AuthType != "Anonymous")
                     {
                         if (_credential.IsNull())
@@ -2341,6 +2377,8 @@ namespace AlibabaCloud.OpenApiClient
                             request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName;
                         }
                         string authType = credentialModel.Type;
+                        string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, authType, credentialPath);
                         if (authType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -2643,7 +2681,6 @@ namespace AlibabaCloud.OpenApiClient
                             {"host", EndpointForRequest(request)},
                             {"x-acs-version", params_.Version},
                             {"x-acs-action", params_.Action},
-                            {"user-agent", Utils.GetUserAgent(_userAgent)},
                             {"x-acs-date", Utils.GetTimestamp()},
                             {"x-acs-signature-nonce", Utils.GetNonce()},
                             {"accept", "application/json"},
@@ -2702,6 +2739,10 @@ namespace AlibabaCloud.OpenApiClient
                         }
                     }
                     request_.Headers["x-acs-content-sha256"] = Darabonba.Utils.BytesUtils.ToHex(hashedRequestPayload);
+                    if (params_.AuthType == "Anonymous")
+                    {
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", params_.AuthType, null, null);
+                    }
                     if (params_.AuthType != "Anonymous")
                     {
                         if (_credential.IsNull())
@@ -2718,6 +2759,8 @@ namespace AlibabaCloud.OpenApiClient
                             request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName;
                         }
                         string authType = credentialModel.Type;
+                        string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, authType, credentialPath);
                         if (authType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -3006,15 +3049,15 @@ namespace AlibabaCloud.OpenApiClient
                             extendsQueries = extendsParameters.Queries;
                         }
                     }
+                    CredentialModel uaModel;
+                    CredentialClient uaCredential = UseragentClient.CredentialSnapshot(_credential, params_.AuthType, out uaModel);
+                    var uaHeaders = Darabonba.Utils.ConverterUtils.Merge<string>(globalHeaders,
+                        extendsHeaders, request.Headers, headers);
+                    UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(uaHeaders, _userAgent, _disableSdkUserAgentInsights,
+                        "a", params_.AuthType, UseragentClient.CredentialSnapshotType(uaModel), UseragentClient.CredentialModelPath(uaModel));
                     InterceptorContext.InterceptorContextRequest requestContext = new InterceptorContext.InterceptorContextRequest
                     {
-                        Headers = Darabonba.Utils.ConverterUtils.Merge<string>
-                        (
-                            globalHeaders,
-                            extendsHeaders,
-                            request.Headers,
-                            headers
-                        ),
+                        Headers = uaHeaders,
                         Query = Darabonba.Utils.ConverterUtils.Merge<string>
                         (
                             globalQueries,
@@ -3034,10 +3077,10 @@ namespace AlibabaCloud.OpenApiClient
                         BodyType = params_.BodyType,
                         ReqBodyType = params_.ReqBodyType,
                         Style = params_.Style,
-                        Credential = _credential,
+                        Credential = uaCredential,
                         SignatureVersion = _signatureVersion,
                         SignatureAlgorithm = _signatureAlgorithm,
-                        UserAgent = Utils.GetUserAgent(_userAgent),
+                        UserAgent = uaHeaders["user-agent"],
                     };
                     InterceptorContext.InterceptorContextConfiguration configurationContext = new InterceptorContext.InterceptorContextConfiguration
                     {
@@ -3210,15 +3253,15 @@ namespace AlibabaCloud.OpenApiClient
                             extendsQueries = extendsParameters.Queries;
                         }
                     }
+                    CredentialModel uaModel;
+                    CredentialClient uaCredential = UseragentClient.CredentialSnapshot(_credential, params_.AuthType, out uaModel);
+                    var uaHeaders = Darabonba.Utils.ConverterUtils.Merge<string>(globalHeaders,
+                        extendsHeaders, request.Headers, headers);
+                    UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(uaHeaders, _userAgent, _disableSdkUserAgentInsights,
+                        "a", params_.AuthType, UseragentClient.CredentialSnapshotType(uaModel), UseragentClient.CredentialModelPath(uaModel));
                     InterceptorContext.InterceptorContextRequest requestContext = new InterceptorContext.InterceptorContextRequest
                     {
-                        Headers = Darabonba.Utils.ConverterUtils.Merge<string>
-                        (
-                            globalHeaders,
-                            extendsHeaders,
-                            request.Headers,
-                            headers
-                        ),
+                        Headers = uaHeaders,
                         Query = Darabonba.Utils.ConverterUtils.Merge<string>
                         (
                             globalQueries,
@@ -3238,10 +3281,10 @@ namespace AlibabaCloud.OpenApiClient
                         BodyType = params_.BodyType,
                         ReqBodyType = params_.ReqBodyType,
                         Style = params_.Style,
-                        Credential = _credential,
+                        Credential = uaCredential,
                         SignatureVersion = _signatureVersion,
                         SignatureAlgorithm = _signatureAlgorithm,
-                        UserAgent = Utils.GetUserAgent(_userAgent),
+                        UserAgent = uaHeaders["user-agent"],
                     };
                     InterceptorContext.InterceptorContextConfiguration configurationContext = new InterceptorContext.InterceptorContextConfiguration
                     {
@@ -3374,7 +3417,6 @@ namespace AlibabaCloud.OpenApiClient
                     {"host", EndpointForRequest(request)},
                     {"x-acs-version", params_.Version},
                     {"x-acs-action", params_.Action},
-                    {"user-agent", Utils.GetUserAgent(_userAgent)},
                     {"x-acs-date", Utils.GetTimestamp()},
                     {"x-acs-signature-nonce", Utils.GetNonce()},
                     {"accept", "application/json"},
@@ -3432,6 +3474,10 @@ namespace AlibabaCloud.OpenApiClient
                 }
             }
             request_.Headers["x-acs-content-sha256"] = Darabonba.Utils.BytesUtils.ToHex(hashedRequestPayload);
+            if (params_.AuthType == "Anonymous")
+            {
+                UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", params_.AuthType, null, null);
+            }
             if (params_.AuthType != "Anonymous")
             {
                 CredentialModel credentialModel = this._credential.GetCredential();
@@ -3440,6 +3486,8 @@ namespace AlibabaCloud.OpenApiClient
                     request_.Headers["x-acs-credentials-provider"] = credentialModel.ProviderName;
                 }
                 string authType = credentialModel.Type;
+                string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
+                UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, authType, credentialPath);
                 if (authType == "bearer")
                 {
                     string bearerToken = credentialModel.BearerToken;
@@ -3597,7 +3645,7 @@ namespace AlibabaCloud.OpenApiClient
                     {
                         {"host", urlHost},
                         {"date", Utils.GetDateUTCString()},
-                        {"user-agent", Utils.GetUserAgent(_userAgent)},
+                        {"user-agent", UseragentClient.GetUserAgentValue(_userAgent, _disableSdkUserAgentInsights, "a", null, null)},
                         {"content-type", "multipart/form-data; boundary=" + boundary},
                     };
                     request_.Body = Darabonba.Utils.FormUtils.ToFileForm(form, boundary);
@@ -3742,7 +3790,7 @@ namespace AlibabaCloud.OpenApiClient
                     {
                         {"host", urlHost},
                         {"date", Utils.GetDateUTCString()},
-                        {"user-agent", Utils.GetUserAgent(_userAgent)},
+                        {"user-agent", UseragentClient.GetUserAgentValue(_userAgent, _disableSdkUserAgentInsights, "a", null, null)},
                         {"content-type", "multipart/form-data; boundary=" + boundary},
                     };
                     request_.Body = Darabonba.Utils.FormUtils.ToFileForm(form, boundary);
@@ -3793,6 +3841,12 @@ namespace AlibabaCloud.OpenApiClient
             throw Darabonba.Core.ThrowException(_retryPolicyContext);
         }
 
+        public Dictionary<string, object> CallApi(Params params_, OpenApiRequest request, AlibabaCloud.TeaUtil.Models.RuntimeOptions runtime)
+        {
+            Darabonba.Models.RuntimeOptions options = runtime;
+            return CallApi(params_, request, options);
+        }
+
         public Dictionary<string, object> CallApi(Params params_, OpenApiRequest request, Darabonba.Models.RuntimeOptions runtime)
         {
             if (params_.IsNull())
@@ -3826,6 +3880,12 @@ namespace AlibabaCloud.OpenApiClient
             {
                 return Execute(params_, request, runtime);
             }
+        }
+
+        public Task<Dictionary<string, object>> CallApiAsync(Params params_, OpenApiRequest request, AlibabaCloud.TeaUtil.Models.RuntimeOptions runtime)
+        {
+            Darabonba.Models.RuntimeOptions options = runtime;
+            return CallApiAsync(params_, request, options);
         }
 
         public async Task<Dictionary<string, object>> CallApiAsync(Params params_, OpenApiRequest request, Darabonba.Models.RuntimeOptions runtime)

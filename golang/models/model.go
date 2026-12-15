@@ -227,6 +227,14 @@ type Config struct {
 	//
 	// Alibabacloud/1
 	UserAgent *string `json:"userAgent,omitempty" xml:"userAgent,omitempty"`
+	// disable SDK-side User-Agent insights: when true the SDK skips its default UA
+	// environment detection and acua/acuc generation, keeping the legacy User-Agent prefix
+	// and appending userAgent verbatim.
+	//
+	// example:
+	//
+	// false
+	DisableSdkUserAgentInsights *bool `json:"disableSdkUserAgentInsights,omitempty" xml:"disableSdkUserAgentInsights,omitempty"`
 	// suffix for endpoint
 	//
 	// example:
@@ -404,6 +412,10 @@ func (s *Config) GetUserAgent() *string {
 	return s.UserAgent
 }
 
+func (s *Config) GetDisableSdkUserAgentInsights() *bool {
+	return s.DisableSdkUserAgentInsights
+}
+
 func (s *Config) GetSuffix() *string {
 	return s.Suffix
 }
@@ -563,6 +575,11 @@ func (s *Config) SetNetwork(v string) *Config {
 
 func (s *Config) SetUserAgent(v string) *Config {
 	s.UserAgent = &v
+	return s
+}
+
+func (s *Config) SetDisableSdkUserAgentInsights(v bool) *Config {
+	s.DisableSdkUserAgentInsights = &v
 	return s
 }
 

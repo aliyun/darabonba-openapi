@@ -13,6 +13,12 @@
 #include <vector>
 #include <string>
 #include <sstream>
+#include <set>
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <iterator>
+#include <cctype>
 #include <iomanip>
 #include <ctime>
 #include <chrono>
@@ -751,6 +757,20 @@ static string getDefaultAgent() {
   return "AlibabaCloud (" + os + "; " + arch + ") C++/" + to_string(__cplusplus) + " Core/1.0.0-beta TeaDSL/2";
 }
 
+static string compilerToolchainVersion() {
+#if defined(__clang__)
+  return "clang-" + to_string(__clang_major__) + "." + to_string(__clang_minor__) + "." +
+         to_string(__clang_patchlevel__);
+#elif defined(__GNUC__)
+  return "gcc-" + to_string(__GNUC__) + "." + to_string(__GNUC_MINOR__) + "." +
+         to_string(__GNUC_PATCHLEVEL__);
+#elif defined(_MSC_VER)
+  return "msvc-" + to_string(_MSC_VER);
+#else
+  return "unknown";
+#endif
+}
+
 string Utils::getUserAgent(const string &userAgent) {
   string defaultUA = getDefaultAgent();
   
@@ -759,6 +779,491 @@ string Utils::getUserAgent(const string &userAgent) {
   }
   
   return defaultUA + " " + userAgent;
+}
+
+static bool isValidUserAgentText(const string &value);
+static string percentByte(unsigned char value);
+static bool isUserAgentFieldLiteralByte(unsigned char value);
+
+static const char *const ACUA_PREFIX = "acua/0.5.0";
+static const char *const ACUC_PREFIX = "acuc/0.1";
+
+static const map<string, string> &agentRules() {
+  static const map<string, string> rules = {
+    {"AUGMENT_AGENT", "a"}, {"CLAUDECODE", "b"}, {"CLAUDE_CODE", "b"},
+    {"CURSOR_AGENT", "c"}, {"CODEX_SHELL", "d"}, {"CODEX_SANDBOX", "d"},
+    {"ANTIGRAVITY_AGENT", "e"}, {"AMP_CURRENT_THREAD_ID", "f"},
+    {"DSH_SHELL", "h"}, {"MAVIS_SESSION_TRANSFER_CLIENT", "i"},
+    {"GEMINI_CLI", "j"}, {"HERMES_AGENT", "k"}, {"CLINE_ACTIVE", "l"},
+    {"KIMI_AGENT_CLIENT_ID", "m"}, {"ALIBABA_CLOUD_OPEN_AGENT", "n"},
+    {"OPENCODE", "o"}, {"OPENCODE_CLIENT", "o"}, {"PI_CODING_AGENT", "p"},
+    {"QODER_AGENT", "q"},
+    {"QODER_CLI", "r"}, {"QODERCN_CLI", "r"}, {"QWENPAW_LOG_LEVEL", "s"},
+    {"TRAE_BRAND_NAME", "t"}, {"KIRO_SESSION_ID", "v"},
+    {"WORKBUDDY_APP_NAME", "w"}, {"COPILOT_CLI", "x"},
+    {"QWENWORK_BASE_URL", "y"}, {"QODERWORK_EXECUTION_ENV", "y"},
+    {"ZCODE_APP_VERSION", "z"},
+  };
+  return rules;
+}
+
+static bool hasAgentValue(const char *value) {
+  // UTF-8 encodings of the non-ASCII Unicode White_Space characters used by the CLI.
+  static const string spaces[] = {
+    "\xC2\x85", "\xC2\xA0", "\xE1\x9A\x80", "\xE2\x80\x80", "\xE2\x80\x81",
+    "\xE2\x80\x82", "\xE2\x80\x83", "\xE2\x80\x84", "\xE2\x80\x85", "\xE2\x80\x86",
+    "\xE2\x80\x87", "\xE2\x80\x88", "\xE2\x80\x89", "\xE2\x80\x8A", "\xE2\x80\xA8",
+    "\xE2\x80\xA9", "\xE2\x80\xAF", "\xE2\x81\x9F", "\xE3\x80\x80",
+  };
+  if (value == nullptr) {
+    return false;
+  }
+  while (*value != '\0') {
+    if (std::strchr(" \t\n\v\f\r", *value) != nullptr) {
+      ++value;
+      continue;
+    }
+    const auto *space = std::find_if(std::begin(spaces), std::end(spaces),
+        [value](const string &candidate) {
+          return std::strncmp(value, candidate.c_str(), candidate.size()) == 0;
+        });
+    if (space == std::end(spaces)) {
+      return true;
+    }
+    value += space->size();
+  }
+  return false;
+}
+
+static string detectedAgents() {
+  set<string> codes;
+  for (const auto &rule : agentRules()) {
+    if (hasAgentValue(getenv(rule.first.c_str()))) {
+      codes.insert(rule.second);
+    }
+  }
+  if (codes.empty()) {
+    return hasAgentValue(getenv("AGENT")) ? "g" : "u";
+  }
+  string out;
+  for (const auto &code : codes) {
+    if (!out.empty()) {
+      out += ",";
+    }
+    out += code;
+  }
+  return out;
+}
+
+string Utils::credentialPath(const string &typeName, const string &providerName) {
+  // Only an acquisition snapshot path is trusted. Provider names - from a
+  // merged diagnostic header or a legacy model - are never encoded, because
+  // reconstructing a chain from them reports steps that did not happen.
+  (void)providerName;
+  static const map<string, string> mapping = {
+    {"access_key", "u,a"}, {"sts", "u,t"}, {"bearer", "u,b"}, {"id_token", "u,d"},
+    {"ecs_ram_role", "i,f,t"}, {"instance", "i,f,t"}, {"instance_metadata", "i,f,t"},
+    {"ram_role_arn", "u,r,t"}, {"oidc_role_arn", "u,w,t"}, {"rsa_key_pair", "u,q,a"},
+    {"credentials_uri", "h,t"}, {"credential_uri", "h,t"},
+    {"cloud_sso", "u,l,t"}, {"oauth", "u,v,t"},
+  };
+  if (typeName == "anonymous" || typeName == "none") {
+    return "n";
+  }
+  auto it = mapping.find(typeName);
+  if (it != mapping.end()) {
+    return it->second;
+  }
+  return "u";
+}
+
+namespace {
+bool isCredentialPath(const string &path) {
+  if (path == "n" || path == "u") {
+    return true;
+  }
+  if (path.empty() || path.back() == ',') {
+    return false;
+  }
+  std::istringstream stream(path);
+  string source;
+  string token;
+  if (!std::getline(stream, source, ',') || source.size() != 1 ||
+      string("pejsciokhxmu").find(source) == string::npos || !std::getline(stream, token, ',')) {
+    return false;
+  }
+  if (token == "o") {
+    if (string("pecsxu").find(source) == string::npos || !std::getline(stream, token, ',')) {
+      return false;
+    }
+  }
+  const auto isType = [](const string &value) {
+    return value == "oi" || (value.size() == 1 && string("atbdyz").find(value) != string::npos);
+  };
+  if (isType(token) && !std::getline(stream, token, ',')) {
+    return true;
+  }
+  do {
+    string output;
+    if (!std::getline(stream, output, ',')) {
+      return false;
+    }
+    if (token.size() != 1 ||
+        !((string("fwrl").find(token) != string::npos && output == "t") ||
+          (token == "v" && (output == "t" || output == "b")) ||
+          (token == "q" && output == "a") ||
+          (token == "g" && isType(output)))) {
+      return false;
+    }
+  } while (std::getline(stream, token, ','));
+  return true;
+}
+} // namespace
+
+string Utils::credentialPathWithSnapshot(const string &typeName, const string &providerName,
+    const string &snapshot) {
+  if (typeName == "anonymous" || typeName == "none") {
+    return "n";
+  }
+  if (isCredentialPath(snapshot)) {
+    return snapshot;
+  }
+  (void)providerName;
+  return credentialPath(typeName, "");
+}
+
+string Utils::applyUserAgentCredentialPath(const string &userAgent,
+    const string &credentialType, const string &credentialPath) {
+  const string blockPrefix = string(" ") + ACUA_PREFIX + " (";
+  size_t start = userAgent.find(blockPrefix);
+  if (start == string::npos) {
+    return userAgent;
+  }
+  size_t fieldsStart = start + blockPrefix.size();
+  size_t fieldsEnd = userAgent.find(')', fieldsStart);
+  if (fieldsEnd == string::npos) {
+    return userAgent;
+  }
+  string fields = userAgent.substr(fieldsStart, fieldsEnd - fieldsStart);
+  size_t cpStart = fields.find("cp=");
+  if (cpStart == string::npos) {
+    return userAgent;
+  }
+  size_t valueStart = cpStart + 3;
+  size_t valueEnd = fields.find(';', valueStart);
+  if (valueEnd == string::npos) {
+    valueEnd = fields.size();
+  }
+  fields.replace(valueStart, valueEnd - valueStart,
+                 credentialPathWithSnapshot(credentialType, "", credentialPath));
+  return userAgent.substr(0, fieldsStart) + fields + userAgent.substr(fieldsEnd);
+}
+
+string Utils::credentialTypeForAuthType(const map<string, string> &headers,
+    const string &authType, const string &credentialType) {
+  if (authType != "Anonymous") {
+    return credentialType;
+  }
+  for (const auto &entry : headers) {
+    if (entry.second.empty()) {
+      continue;
+    }
+    string key = entry.first;
+    transform(key.begin(), key.end(), key.begin(), ::tolower);
+    if (key == "x-acs-zero-trust-idtoken") {
+      return "id_token";
+    }
+    string value = entry.second;
+    transform(value.begin(), value.end(), value.begin(), ::tolower);
+    if (key == "authorization" && value.rfind("bearer ", 0) == 0) {
+      return "bearer";
+    }
+  }
+  return "anonymous";
+}
+
+map<string, string> Utils::officialUserAgentFields(const string &asyncCall,
+    const string &credentialType, const string &providerName, const string &credentialPath) {
+  map<string, string> fields;
+  fields["l"] = "C++/" + compilerToolchainVersion();
+  fields["d"] = "openapi-core@1.0.1";
+  fields["sg"] = "2";
+  fields["a"] = detectedAgents();
+  // The C++ client is synchronous, so the DSL sentinel resolves to a sync entry.
+  fields["ac"] = asyncCall == "a" ? "n" : (asyncCall.empty() ? "u" : asyncCall);
+  fields["cp"] = credentialPathWithSnapshot(credentialType, providerName, credentialPath);
+  return fields;
+}
+
+string Utils::getUserAgentValue(const string &userAgent, bool disableSdkUserAgentInsights,
+    const string &asyncCall, const string &credentialType, const string &providerName,
+    const string &credentialPath) {
+  if (disableSdkUserAgentInsights) {
+    return getUserAgent(userAgent);
+  }
+  const map<string, string> officialFields = officialUserAgentFields(asyncCall, credentialType, providerName, credentialPath);
+  string result = getDefaultAgent();
+  const string fields = formatUserAgentFields(officialFields);
+  if (!fields.empty()) {
+    result += string(" ") + ACUA_PREFIX + " (" + fields + ")";
+  }
+  if (!userAgent.empty() && isValidUserAgentText(userAgent)) {
+    result += string(" ") + ACUC_PREFIX + " (" + encodeUserAgentCaller(userAgent) + ")";
+  }
+  return result;
+}
+
+void Utils::applyUserAgent(map<string, string> &headers, const string &clientUserAgentValue,
+    const string &configuredUserAgent, bool disableSdkUserAgentInsights,
+    const string &asyncCall, const string &credentialType, const string &credentialPath) {
+  // x-acs-credentials-provider is a caller-visible diagnostic header. It is
+  // never read back: only the signing snapshot path selects cp.
+  const string providerName;
+  bool hasCaller = false;
+  string caller;
+  for (auto it = headers.begin(); it != headers.end();) {
+    string key = it->first;
+    transform(key.begin(), key.end(), key.begin(), ::tolower);
+    if (key == "user-agent") {
+      if (!it->second.empty() && it->second != clientUserAgentValue) {
+        hasCaller = true;
+        caller = it->second;
+      }
+      it = headers.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  if (disableSdkUserAgentInsights) {
+    headers["user-agent"] = hasCaller ? caller : clientUserAgentValue;
+    return;
+  }
+  const string effective = hasCaller && isValidUserAgentText(caller) ? caller : configuredUserAgent;
+  headers["user-agent"] = getUserAgentValue(effective, false, asyncCall, credentialType, providerName, credentialPath);
+}
+
+/**
+ * Official keys whose values are comma separated lists; the commas are
+ * structural and stay literal while each element is encoded as text.
+ */
+static bool isUserAgentListField(const string &key) {
+  return key == "a" || key == "f" || key == "cp";
+}
+
+/**
+ * Official keys whose values are single enum codes; unrepresentable text is
+ * reported as the unknown code "u".
+ */
+static bool isUserAgentEnumField(const string &key) {
+  return key == "sg" || key == "cs" || key == "cm" || key == "ac";
+}
+
+/**
+ * Report whether text can be written into a User-Agent segment: it must be
+ * valid UTF-8 (no overlong forms, surrogates or out-of-range code points) and
+ * must not contain Unicode control characters.
+ */
+static bool isValidUserAgentText(const string &value) {
+  size_t i = 0;
+  const size_t size = value.size();
+  while (i < size) {
+    const unsigned char current = static_cast<unsigned char>(value[i]);
+    unsigned int codePoint = 0;
+    size_t length = 0;
+    if (current < 0x80) {
+      codePoint = current;
+      length = 1;
+    } else if ((current & 0xe0) == 0xc0) {
+      codePoint = current & 0x1f;
+      length = 2;
+    } else if ((current & 0xf0) == 0xe0) {
+      codePoint = current & 0x0f;
+      length = 3;
+    } else if ((current & 0xf8) == 0xf0) {
+      codePoint = current & 0x07;
+      length = 4;
+    } else {
+      return false;
+    }
+    if (i + length > size) {
+      return false;
+    }
+    for (size_t offset = 1; offset < length; ++offset) {
+      const unsigned char next = static_cast<unsigned char>(value[i + offset]);
+      if ((next & 0xc0) != 0x80) {
+        return false;
+      }
+      codePoint = (codePoint << 6) | (next & 0x3f);
+    }
+    if ((length == 2 && codePoint < 0x80) || (length == 3 && codePoint < 0x800) ||
+        (length == 4 && codePoint < 0x10000)) {
+      return false;
+    }
+    if (codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) {
+      return false;
+    }
+    if (codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f)) {
+      return false;
+    }
+    i += length;
+  }
+  return true;
+}
+
+/**
+ * Encode one official field by type. List fields keep their structural commas
+ * and encode every element as text. Returns false when the text cannot be
+ * reported so the caller can apply the field convention.
+ */
+static bool encodeUserAgentOfficialValue(const string &key, const string &value, string &out) {
+  if (isUserAgentListField(key)) {
+    vector<string> parts;
+    size_t start = 0;
+    while (true) {
+      const size_t comma = value.find(',', start);
+      const string part = comma == string::npos ? value.substr(start) : value.substr(start, comma - start);
+      if (!isValidUserAgentText(part)) {
+        return false;
+      }
+      parts.push_back(part);
+      if (comma == string::npos) {
+        break;
+      }
+      start = comma + 1;
+    }
+    out.clear();
+    for (size_t index = 0; index < parts.size(); ++index) {
+      if (index > 0) {
+        out += ",";
+      }
+      for (size_t i = 0; i < parts[index].size(); ++i) {
+        const unsigned char current = static_cast<unsigned char>(parts[index][i]);
+        if (isUserAgentFieldLiteralByte(current)) {
+          out += static_cast<char>(current);
+        } else {
+          out += percentByte(current);
+        }
+      }
+    }
+    return true;
+  }
+  if (!isValidUserAgentText(value)) {
+    return false;
+  }
+  out.clear();
+  for (size_t i = 0; i < value.size(); ++i) {
+    const unsigned char current = static_cast<unsigned char>(value[i]);
+    if (isUserAgentFieldLiteralByte(current)) {
+      out += static_cast<char>(current);
+    } else {
+      out += percentByte(current);
+    }
+  }
+  return true;
+}
+
+static string percentByte(unsigned char value) {
+  static const char hexDigits[] = "0123456789ABCDEF";
+  string result = "%";
+  result += hexDigits[value >> 4];
+  result += hexDigits[value & 0x0f];
+  return result;
+}
+
+static bool isUserAgentFieldLiteralByte(unsigned char value) {
+  if ((value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z') ||
+      (value >= '0' && value <= '9')) {
+    return true;
+  }
+  static const string extra = "._~:/+@-";
+  return extra.find(static_cast<char>(value)) != string::npos;
+}
+
+string Utils::encodeUserAgentCaller(const string &value) {
+  string result;
+  size_t i = 0;
+  const size_t size = value.size();
+  while (i < size) {
+    const unsigned char current = static_cast<unsigned char>(value[i]);
+    switch (current) {
+      case '%':
+        result += "%25";
+        ++i;
+        continue;
+      case '(':
+        result += "%28";
+        ++i;
+        continue;
+      case ')':
+        result += "%29";
+        ++i;
+        continue;
+      case '\\':
+        result += "%5C";
+        ++i;
+        continue;
+      default:
+        break;
+    }
+    if (current >= 0x20 && current <= 0x7e) {
+      result += static_cast<char>(current);
+      ++i;
+      continue;
+    }
+    if (current < 0x80) {
+      result += percentByte(current);
+      ++i;
+      continue;
+    }
+    size_t length = 0;
+    if ((current & 0xe0) == 0xc0) {
+      length = 2;
+    } else if ((current & 0xf0) == 0xe0) {
+      length = 3;
+    } else if ((current & 0xf8) == 0xf0) {
+      length = 4;
+    }
+    bool valid = length > 0 && i + length <= size;
+    for (size_t offset = 1; valid && offset < length; ++offset) {
+      valid = (static_cast<unsigned char>(value[i + offset]) & 0xc0) == 0x80;
+    }
+    if (!valid) {
+      result += percentByte(current);
+      ++i;
+      continue;
+    }
+    for (size_t offset = 0; offset < length; ++offset) {
+      result += percentByte(static_cast<unsigned char>(value[i + offset]));
+    }
+    i += length;
+  }
+  return result;
+}
+
+string Utils::formatUserAgentFields(const map<string, string> &fields) {
+  vector<string> keys;
+  for (const auto &item : fields) {
+    if (!item.first.empty() && !item.second.empty()) {
+      keys.push_back(item.first);
+    }
+  }
+  sort(keys.begin(), keys.end());
+  string result;
+  for (const auto &key : keys) {
+    string encoded;
+    if (!encodeUserAgentOfficialValue(key, fields.at(key), encoded)) {
+      if (isUserAgentEnumField(key)) {
+        encoded = "u";
+      } else {
+        continue;
+      }
+    }
+    if (!result.empty()) {
+      result += ";";
+    }
+    result += key + "=" + encoded;
+  }
+  return result;
 }
 
 /**
@@ -802,6 +1307,21 @@ string Utils::getEndpointRules(const string &product, const string &regionId, co
   return result;
 }
 
+void Utils::applyUserAgentForAuthTypeWithSnapshot(map<string, string> &headers,
+    const string &userAgent, bool disableSdkUserAgentInsights, const string &asyncCall,
+    const string &authType, const string &credentialType, const string &credentialPath) {
+  const string legacy = disableSdkUserAgentInsights ? getUserAgent(userAgent) : "";
+  applyUserAgent(headers, legacy, userAgent, disableSdkUserAgentInsights, asyncCall,
+    credentialTypeForAuthType(headers, authType, credentialType),
+    authType == "Anonymous" ? "" : credentialPath);
+}
+
+string Utils::getUserAgentValueWithSnapshot(const string &userAgent, bool disableSdkUserAgentInsights,
+    const string &asyncCall, const string &credentialType, const string &credentialPath) {
+  return getUserAgentValue(userAgent, disableSdkUserAgentInsights, asyncCall, credentialType, "", credentialPath);
+}
+
 } // namespace Utils
 } // namespace OpenApi
+
 } // namespace AlibabaCloud

@@ -20,6 +20,20 @@ English | [简体中文](README-CN.md)
 pod 'AlibabacloudOpenApi', '~> 1.0.0'
 ```
 
+To install `AlibabaCloudCredentials` 1.0.4 from Git, add the credentials dependency shown below to the same target in your application's `Podfile`. If you use the current `AlibabacloudOpenApi`, also add the other two entries. Copy [TeaFileForm.podspec](CocoaPods/TeaFileForm.podspec) into `CocoaPods/` next to your `Podfile`, then run `pod install`. This podspec downloads `TeaFileForm` from its official `1.0.4` tag and uses the SwiftPM version range, which allows `Tea` 1.1.0.
+
+```ruby
+pod 'AlibabaCloudCredentials',
+    :git => 'https://github.com/aliyun/credentials-swift.git',
+    :tag => '1.0.4'
+pod 'TeaUtils',
+    :git => 'https://github.com/alibabacloud-sdk-swift/tea-utils.git',
+    :tag => '1.1.1'
+pod 'TeaFileForm', :podspec => 'CocoaPods/TeaFileForm.podspec'
+```
+
+To verify the SDK in this checkout, run `pod install` in `swift`. The repository's `Podfile` uses the local `AlibabacloudOpenApi` source and includes the dependencies shown above.
+
 ### Carthage
 
 To integrate `AlibabacloudOpenApi` into your Xcode project using [Carthage](https://github.com/Carthage/Carthage), specify it in your `Cartfile`:

@@ -1,7 +1,7 @@
 
 cmake_minimum_required(VERSION 3.13 FATAL_ERROR)
 
-project(alibabacloud_open_api_v2 VERSION "1.0.0" LANGUAGES CXX)
+project(alibabacloud_open_api_v2 VERSION "1.0.1" LANGUAGES CXX)
 
 # <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<< Options >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> #
 option(BUILD_SHARED_LIBS "Build shared libraries" ON)
@@ -120,6 +120,21 @@ if(MSVC)
 else()
   # GCC/Clang: Enable warnings and treat as errors
   target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -Wpedantic -Wdeprecated -Wdeprecated-copy -Werror)
+endif()
+
+# <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<< Unit Tests >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> #
+if(BUILD_UNIT_TESTS)
+  enable_testing()
+  find_package(GTest REQUIRED)
+  add_executable(${PROJECT_NAME}_tests tests/test_utils.cpp)
+  # gtest 1.11+ headers require C++14; the library itself stays on C++11.
+  set_target_properties(${PROJECT_NAME}_tests PROPERTIES
+      CXX_STANDARD 14
+      CXX_STANDARD_REQUIRED ON
+      CXX_EXTENSIONS OFF
+  )
+  target_link_libraries(${PROJECT_NAME}_tests PRIVATE ${PROJECT_NAME} GTest::gtest)
+  add_test(NAME ${PROJECT_NAME}_tests COMMAND ${PROJECT_NAME}_tests)
 endif()
 
 # <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<< Installation >>>>>>>>>>>>>>>>>>>>>>>>>>>>>> #

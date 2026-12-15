@@ -7,7 +7,7 @@
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <AssemblyName>AlibabaCloud.OpenApiClient</AssemblyName>
-    <Version>0.2.3</Version>
+    <Version>0.2.4</Version>
     <LangVersion>5</LangVersion>
     <Authors>Alibaba Cloud</Authors>
     <Description>Alibaba Cloud OpenApi SDK Library for .NET</Description>
@@ -40,7 +40,7 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="Aliyun.Credentials" Version="1.5.2"/>
+    <PackageReference Include="Aliyun.Credentials" Version="1.5.5"/>
     <PackageReference Include="AlibabaCloud.GatewaySpi" Version="0.0.3"/>
     <PackageReference Include="Darabonba" Version="1.0.3"/>
   </ItemGroup>

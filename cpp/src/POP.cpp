@@ -12,6 +12,7 @@
 #include <darabonba/signature/Signer.hpp>
 #include <darabonba/XML.hpp>
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <set>
 #include <sstream>
@@ -139,6 +140,8 @@ void POP::modifyRequest(InterceptorContext &context,
     headers["x-acs-content-sha256"] = hashedRequestPayload;
   }
 
+  std::string uaCredentialType;
+  std::string uaCredentialPath;
   if (request.getAuthType() != "Anonymous") {
     if (!request.hasCredential() || request.getCredential() == nullptr) {
       throw ClientException(json({
@@ -147,6 +150,8 @@ void POP::modifyRequest(InterceptorContext &context,
     }
     AlibabaCloud::Credentials::Models::CredentialModel credentialModel =
         request.getCredential()->getCredential();
+    uaCredentialType = credentialModel.getType();
+    uaCredentialPath = Utils::credentialPathOf(credentialModel, 0);
     if (credentialModel.hasProviderName() &&
         !credentialModel.getProviderName().empty()) {
       headers["x-acs-credentials-provider"] = credentialModel.getProviderName();
@@ -180,6 +185,19 @@ void POP::modifyRequest(InterceptorContext &context,
           headers, signatureAlgorithm, hashedRequestPayload, accessKeyId,
           signingkey, request.getProductId(), region, dateNew, names);
     }
+  } else {
+    uaCredentialType =
+        Utils::credentialTypeForAuthType(headers, request.getAuthType(), "");
+  }
+  // The OpenAPI client has already assembled the header. Fill in the signing
+  // snapshot only when the SDK identifies the value as its own.
+  const auto keys = attributeMap.getKey();
+  const auto mode = keys.find("sdkUserAgentInsights");
+  if (mode != keys.end() && mode->second == "enabled") {
+    const auto userAgent = Utils::applyUserAgentCredentialPath(
+        request.getUserAgent(), uaCredentialType, uaCredentialPath);
+    headers["user-agent"] = userAgent;
+    request.setUserAgent(userAgent);
   }
   request.setHeaders(headers);
   context.setRequest(request);

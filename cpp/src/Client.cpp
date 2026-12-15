@@ -2,6 +2,7 @@
 #include <darabonba/Core.hpp>
 #include <alibabacloud/Openapi.hpp>
 #include <alibabacloud/Utils.hpp>
+#include <alibabacloud/internal/Useragent.hpp>
 #include <map>
 #include <alibabacloud/credentials/Client.hpp>
 #include <darabonba/Runtime.hpp>
@@ -24,11 +25,71 @@ using namespace AlibabaCloud::Gateway::Models;
 using namespace AlibabaCloud::OpenApi::Exceptions;
 using namespace AlibabaCloud::Credentials::Models;
 using namespace AlibabaCloud::OpenApi::Utils::Models;
+using UserAgentClient = AlibabaCloud::OpenApi::Internal::Useragent::Client;
 using CredentialClient = AlibabaCloud::Credentials::Client;
 namespace AlibabaCloud
 {
 namespace OpenApi
 {
+
+namespace {
+
+// libcurl's URL API rejects a "host:port" authority when it is set as the URL
+// host component (the runtime copies the "host" header into CURLUPART_HOST),
+// which leaves the request URL empty on newer libcurl builds. Split an explicit
+// port into the URL port component; the host header keeps the original
+// authority so servers still receive the expected Host value.
+void splitEndpointPortIntoUrl(Darabonba::Http::Request &request) {
+  Darabonba::Http::URL &url = request.getUrl();
+  if (!url.getHost().empty()) {
+    return;
+  }
+  std::map<string, string> &headers = request.getHeaders();
+  auto hostHeader = headers.find("host");
+  if (hostHeader == headers.end() || hostHeader->second.empty()) {
+    return;
+  }
+  const string &authority = hostHeader->second;
+  string host = authority;
+  uint16_t port = 0;
+  size_t colon;
+  if (authority[0] == '[') {
+    colon = authority.find("]:");
+    if (colon != string::npos && colon + 2 < authority.size()) {
+      host = authority.substr(0, colon + 1);
+      port = static_cast<uint16_t>(std::atoi(authority.substr(colon + 2).c_str()));
+    }
+  } else {
+    colon = authority.rfind(':');
+    if (colon != string::npos && colon + 1 < authority.size() &&
+        authority.find(':') == colon &&
+        authority.find_first_not_of("0123456789", colon + 1) == string::npos) {
+      host = authority.substr(0, colon);
+      port = static_cast<uint16_t>(std::atoi(authority.substr(colon + 1).c_str()));
+    }
+  }
+  url.setHost(host);
+  if (port != 0) {
+    url.setPort(port);
+  }
+}
+
+class FrozenCredentialProvider : public AlibabaCloud::Credentials::Provider {
+public:
+  explicit FrozenCredentialProvider(AlibabaCloud::Credentials::Models::CredentialModel model)
+      : model_(std::move(model)) {}
+  AlibabaCloud::Credentials::Models::CredentialModel getCredential() const override {
+    return model_;
+  }
+  std::string getProviderName() const override {
+    return model_.getProviderName();
+  }
+
+private:
+  AlibabaCloud::Credentials::Models::CredentialModel model_;
+};
+
+} // namespace
 
 string Client::endpointForRequest(const Utils::Models::OpenApiRequest &request) {
   string endpoint = request.hasEndpointOverride() && !request.getEndpointOverride().empty() ? request.getEndpointOverride() : _endpoint;
@@ -109,6 +170,7 @@ AlibabaCloud::OpenApi::Client::Client(AlibabaCloud::OpenApi::Utils::Models::Conf
   this->_cert = config.getCert();
   this->_ca = config.getCa();
   this->_disableHttp2 = config.getDisableHttp2();
+  this->_disableSdkUserAgentInsights = config.getDisableSdkUserAgentInsights();
   this->_retryOptions = config.getRetryOptions();
   this->_tlsMinVersion = config.getTlsMinVersion();
   this->_ipv4Only = config.getIpv4Only();
@@ -197,8 +259,7 @@ Darabonba::Json Client::doRPCRequest(const string &action, const string &version
       request_.setHeaders(Darabonba::Core::merge(json({
           {"host" , endpointForRequest(request)},
           {"x-acs-version" , version},
-          {"x-acs-action" , action},
-          {"user-agent" , Utils::Utils::getUserAgent(_userAgent)}
+          {"x-acs-action" , action}
         }),
         globalHeaders,
         extendsHeaders,
@@ -212,6 +273,8 @@ Darabonba::Json Client::doRPCRequest(const string &action, const string &version
         request_.getHeaders()["content-type"] = "application/x-www-form-urlencoded";
       }
 
+        string _uaCredentialType = "";
+        string _uaCredentialPath = "";
       if (authType != "Anonymous") {
         if (Darabonba::isNull(_credential)) {
           throw ClientException(json({
@@ -226,6 +289,8 @@ Darabonba::Json Client::doRPCRequest(const string &action, const string &version
         }
 
         string credentialType = credentialModel.getType();
+        _uaCredentialType = UserAgentClient::credentialSnapshotType(credentialModel);
+        _uaCredentialPath = UserAgentClient::credentialModelPath(credentialModel);
         if (credentialType == "bearer") {
           string bearerToken = credentialModel.getBearerToken();
           request_.getQuery()["BearerToken"] = bearerToken;
@@ -257,6 +322,11 @@ Darabonba::Json Client::doRPCRequest(const string &action, const string &version
 
       }
 
+      splitEndpointPortIntoUrl(request_);
+      if (authType == "Anonymous") {
+        _uaCredentialType = Utils::Utils::credentialTypeForAuthType(request_.getHeaders(), authType, "");
+      }
+      UserAgentClient::applyUserAgentForAuthTypeWithSnapshot(request_.getHeaders(), _userAgent, _disableSdkUserAgentInsights, "a", authType, _uaCredentialType, _uaCredentialPath);
       auto futureResp_ = Darabonba::Core::doAction(request_, runtime_);
       shared_ptr<Darabonba::Http::MCurlResponse> response_ = futureResp_.get();
       if ((response_->getStatusCode() >= 400) && (response_->getStatusCode() < 600)) {
@@ -429,8 +499,7 @@ Darabonba::Json Client::doROARequest(const string &action, const string &version
           {"x-acs-signature-method" , "HMAC-SHA1"},
           {"x-acs-signature-version" , "1.0"},
           {"x-acs-version" , version},
-          {"x-acs-action" , action},
-          {"user-agent" , Utils::Utils::getUserAgent(_userAgent)}
+          {"x-acs-action" , action}
         }),
         globalHeaders,
         extendsHeaders,
@@ -450,6 +519,8 @@ Darabonba::Json Client::doROARequest(const string &action, const string &version
         ).get<map<string, string>>());
       }
 
+        string _uaCredentialType = "";
+        string _uaCredentialPath = "";
       if (authType != "Anonymous") {
         if (Darabonba::isNull(_credential)) {
           throw ClientException(json({
@@ -464,6 +535,8 @@ Darabonba::Json Client::doROARequest(const string &action, const string &version
         }
 
         string credentialType = credentialModel.getType();
+        _uaCredentialType = UserAgentClient::credentialSnapshotType(credentialModel);
+        _uaCredentialPath = UserAgentClient::credentialModelPath(credentialModel);
         if (credentialType == "bearer") {
           string bearerToken = credentialModel.getBearerToken();
           request_.getHeaders()["x-acs-bearer-token"] = bearerToken;
@@ -486,6 +559,11 @@ Darabonba::Json Client::doROARequest(const string &action, const string &version
 
       }
 
+      splitEndpointPortIntoUrl(request_);
+      if (authType == "Anonymous") {
+        _uaCredentialType = Utils::Utils::credentialTypeForAuthType(request_.getHeaders(), authType, "");
+      }
+      UserAgentClient::applyUserAgentForAuthTypeWithSnapshot(request_.getHeaders(), _userAgent, _disableSdkUserAgentInsights, "a", authType, _uaCredentialType, _uaCredentialPath);
       auto futureResp_ = Darabonba::Core::doAction(request_, runtime_);
       shared_ptr<Darabonba::Http::MCurlResponse> response_ = futureResp_.get();
 
@@ -666,8 +744,7 @@ Darabonba::Json Client::doROARequestWithForm(const string &action, const string 
           {"x-acs-signature-method" , "HMAC-SHA1"},
           {"x-acs-signature-version" , "1.0"},
           {"x-acs-version" , version},
-          {"x-acs-action" , action},
-          {"user-agent" , Utils::Utils::getUserAgent(_userAgent)}
+          {"x-acs-action" , action}
         }),
         globalHeaders,
         extendsHeaders,
@@ -688,6 +765,8 @@ Darabonba::Json Client::doROARequestWithForm(const string &action, const string 
         ).get<map<string, string>>());
       }
 
+        string _uaCredentialType = "";
+        string _uaCredentialPath = "";
       if (authType != "Anonymous") {
         if (Darabonba::isNull(_credential)) {
           throw ClientException(json({
@@ -702,6 +781,8 @@ Darabonba::Json Client::doROARequestWithForm(const string &action, const string 
         }
 
         string credentialType = credentialModel.getType();
+        _uaCredentialType = UserAgentClient::credentialSnapshotType(credentialModel);
+        _uaCredentialPath = UserAgentClient::credentialModelPath(credentialModel);
         if (credentialType == "bearer") {
           string bearerToken = credentialModel.getBearerToken();
           request_.getHeaders()["x-acs-bearer-token"] = bearerToken;
@@ -724,6 +805,11 @@ Darabonba::Json Client::doROARequestWithForm(const string &action, const string 
 
       }
 
+      splitEndpointPortIntoUrl(request_);
+      if (authType == "Anonymous") {
+        _uaCredentialType = Utils::Utils::credentialTypeForAuthType(request_.getHeaders(), authType, "");
+      }
+      UserAgentClient::applyUserAgentForAuthTypeWithSnapshot(request_.getHeaders(), _userAgent, _disableSdkUserAgentInsights, "a", authType, _uaCredentialType, _uaCredentialPath);
       auto futureResp_ = Darabonba::Core::doAction(request_, runtime_);
       shared_ptr<Darabonba::Http::MCurlResponse> response_ = futureResp_.get();
 
@@ -904,7 +990,6 @@ Darabonba::Json Client::doRequest(const Params &params, const OpenApiRequest &re
           {"host" , endpointForRequest(request)},
           {"x-acs-version" , params.getVersion()},
           {"x-acs-action" , params.getAction()},
-          {"user-agent" , Utils::Utils::getUserAgent(_userAgent)},
           {"x-acs-date" , Utils::Utils::getTimestamp()},
           {"x-acs-signature-nonce" , Utils::Utils::getNonce()},
           {"accept" , "application/json"}
@@ -944,6 +1029,8 @@ Darabonba::Json Client::doRequest(const Params &params, const OpenApiRequest &re
       }
 
       request_.getHeaders()["x-acs-content-sha256"] = Darabonba::Encode::Encoder::hexEncode(hashedRequestPayload);
+      string _uaCredentialType = "";
+      string _uaCredentialPath = "";
       if (params.getAuthType() != "Anonymous") {
         if (Darabonba::isNull(_credential)) {
           throw ClientException(json({
@@ -958,6 +1045,8 @@ Darabonba::Json Client::doRequest(const Params &params, const OpenApiRequest &re
         }
 
         string authType = credentialModel.getType();
+        _uaCredentialType = UserAgentClient::credentialSnapshotType(credentialModel);
+        _uaCredentialPath = UserAgentClient::credentialModelPath(credentialModel);
         if (authType == "bearer") {
           string bearerToken = credentialModel.getBearerToken();
           request_.getHeaders()["x-acs-bearer-token"] = bearerToken;
@@ -984,6 +1073,11 @@ Darabonba::Json Client::doRequest(const Params &params, const OpenApiRequest &re
 
       }
 
+      if (params.getAuthType() == "Anonymous") {
+        _uaCredentialType = Utils::Utils::credentialTypeForAuthType(request_.getHeaders(), params.getAuthType(), "");
+      }
+      UserAgentClient::applyUserAgentForAuthTypeWithSnapshot(request_.getHeaders(), _userAgent, _disableSdkUserAgentInsights, "a", params.getAuthType(), _uaCredentialType, _uaCredentialPath);
+      splitEndpointPortIntoUrl(request_);
       auto futureResp_ = Darabonba::Core::doAction(request_, runtime_);
       shared_ptr<Darabonba::Http::MCurlResponse> response_ = futureResp_.get();
 
@@ -1158,11 +1252,32 @@ Darabonba::Json Client::execute(const Params &params, const OpenApiRequest &requ
 
       }
 
+      auto requestHeaders = Darabonba::Core::merge(
+          globalHeaders, extendsHeaders, request.getHeaders()).get<map<string, string>>();
+      string uaCredentialType = "";
+      string uaCredentialPath = "";
+      shared_ptr<CredentialClient> signingCredential = _credential;
+      if (params.getAuthType() != "Anonymous") {
+        if (Darabonba::isNull(_credential)) {
+          throw ClientException(json({
+            {"code" , DARA_STRING_TEMPLATE("InvalidCredentials")},
+            {"message" , DARA_STRING_TEMPLATE("Please set up the credentials correctly. If you are setting them through environment variables, please ensure that ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET are set correctly. See https://help.aliyun.com/zh/sdk/developer-reference/configure-the-alibaba-cloud-accesskey-environment-variable-on-linux-macos-and-windows-systems for more details.")}
+          }).get<map<string, string>>());
+        }
+        CredentialModel credentialModel = _credential->getCredential();
+        uaCredentialType = UserAgentClient::credentialSnapshotType(credentialModel);
+        uaCredentialPath = UserAgentClient::credentialModelPath(credentialModel);
+        signingCredential = make_shared<CredentialClient>(
+            make_shared<FrozenCredentialProvider>(credentialModel));
+      } else {
+        uaCredentialType = Utils::Utils::credentialTypeForAuthType(
+            requestHeaders, params.getAuthType(), "");
+      }
+      UserAgentClient::applyUserAgentForAuthTypeWithSnapshot(
+          requestHeaders, _userAgent, _disableSdkUserAgentInsights, "n",
+          params.getAuthType(), uaCredentialType, uaCredentialPath);
       InterceptorContextRequest requestContext = InterceptorContextRequest(json({
-        {"headers" , Darabonba::Core::merge(globalHeaders,
-          extendsHeaders,
-          request.getHeaders()
-        ).get<map<string, string>>()},
+        {"headers" , requestHeaders},
         {"query" , Darabonba::Core::merge(globalQueries,
           extendsQueries,
           request.getQuery()
@@ -1180,11 +1295,13 @@ Darabonba::Json Client::execute(const Params &params, const OpenApiRequest &requ
         {"bodyType" , params.getBodyType()},
         {"reqBodyType" , params.getReqBodyType()},
         {"style" , params.getStyle()},
-        {"credential" , _credential},
         {"signatureVersion" , _signatureVersion},
         {"signatureAlgorithm" , _signatureAlgorithm},
-        {"userAgent" , Utils::Utils::getUserAgent(_userAgent)}
+        {"userAgent" , requestHeaders.at("user-agent")}
       }));
+      if (!Darabonba::isNull(signingCredential)) {
+        requestContext.setCredential(*signingCredential);
+      }
       InterceptorContextConfiguration configurationContext = InterceptorContextConfiguration(json({
         {"regionId" , _regionId},
         {"endpoint" , endpointForRequest(request)},
@@ -1194,10 +1311,9 @@ Darabonba::Json Client::execute(const Params &params, const OpenApiRequest &requ
         {"network" , _network},
         {"suffix" , _suffix}
       }));
-      InterceptorContext interceptorContext = InterceptorContext(json({
-        {"request" , requestContext},
-        {"configuration" , configurationContext}
-      }));
+      InterceptorContext interceptorContext;
+      interceptorContext.setRequest(requestContext);
+      interceptorContext.setInterceptorContextConfiguration(configurationContext);
       AttributeMap attributeMap = AttributeMap();
       std::map<std::string, std::string> keys;
       if (!Darabonba::isNull(_attributeMap)) {
@@ -1208,6 +1324,7 @@ Darabonba::Json Client::execute(const Params &params, const OpenApiRequest &requ
           keys = _attributeMap.getKey();
         }
       }
+      keys["sdkUserAgentInsights"] = _disableSdkUserAgentInsights ? "disabled" : "enabled";
       if (!_endpointSuffix.empty() && keys["endpointSuffix"].find_first_not_of(" \t\r\n\f\v") == std::string::npos) {
         keys["endpointSuffix"] = _endpointSuffix;
       }
@@ -1225,6 +1342,7 @@ Darabonba::Json Client::execute(const Params &params, const OpenApiRequest &requ
       request_.setQuery(interceptorContext.getRequest().getQuery());
       request_.setBody(interceptorContext.getRequest().getStream());
       request_.setHeaders(interceptorContext.getRequest().getHeaders());
+      splitEndpointPortIntoUrl(request_);
       auto futureResp_ = Darabonba::Core::doAction(request_, runtime_);
       shared_ptr<Darabonba::Http::MCurlResponse> response_ = futureResp_.get();
 
@@ -1454,10 +1572,12 @@ Darabonba::Json Client::postOSSObjectWithURL(const string &ossPrivateUrl, const 
       request_.setHeaders(json({
         {"host" , urlHost},
         {"date" , Utils::Utils::getDateUTCString()},
-        {"user-agent" , Utils::Utils::getUserAgent(_userAgent)},
+        {"user-agent" , UserAgentClient::getUserAgentValue(_userAgent, _disableSdkUserAgentInsights)},
         {"content-type" , DARA_STRING_TEMPLATE("multipart/form-data; boundary=" , boundary)}
       }).get<map<string, string>>());
       request_.setBody(Darabonba::Http::Form::toFileForm(form, boundary));
+      splitEndpointPortIntoUrl(request_);
+      Utils::Utils::applyUserAgent(request_.getHeaders(), UserAgentClient::getUserAgentValue(_userAgent, _disableSdkUserAgentInsights), _userAgent, _disableSdkUserAgentInsights, "n", "");
       auto futureResp_ = Darabonba::Core::doAction(request_, runtime_);
       shared_ptr<Darabonba::Http::MCurlResponse> response_ = futureResp_.get();
 

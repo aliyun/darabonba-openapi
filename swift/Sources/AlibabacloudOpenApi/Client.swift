@@ -18,6 +18,8 @@ open class Client {
 
     public var _userAgent: String?
 
+    public var _disableSdkUserAgentInsights: Bool?
+
     public var _endpointRule: String?
 
     public var _endpointMap: [String: String]?
@@ -120,6 +122,7 @@ open class Client {
         self._method = config.method
         self._regionId = config.regionId
         self._userAgent = config.userAgent
+        self._disableSdkUserAgentInsights = config.disableSdkUserAgentInsights
         self._readTimeout = config.readTimeout
         self._connectTimeout = config.connectTimeout
         self._httpProxy = config.httpProxy
@@ -219,7 +222,7 @@ open class Client {
                         "host": try endpointForRequest(request),
                         "x-acs-version": version as! String,
                         "x-acs-action": action as! String,
-                        "user-agent": getUserAgent()
+
                     ], globalHeaders, extendsHeaders, request.headers ?? [:])
                 }
                 else {
@@ -227,15 +230,17 @@ open class Client {
                         "host": try endpointForRequest(request),
                         "x-acs-version": version as! String,
                         "x-acs-action": action as! String,
-                        "user-agent": getUserAgent()
+
                     ], globalHeaders, extendsHeaders, request.headers ?? [:], headers)
                 }
+                self.refreshAnonymousUserAgent(&_request.headers, authType)
                 if (!TeaUtils.Client.isUnset(request.body)) {
                     var m: [String: Any] = try TeaUtils.Client.assertAsMap(request.body)
                     var tmp: [String: Any] = TeaUtils.Client.anyifyMapValue(AlibabaCloudOpenApiUtil.Client.query(m))
                     _request.body = Tea.TeaCore.toReadable(TeaUtils.Client.toFormString(tmp))
                     _request.headers["content-type"] = "application/x-www-form-urlencoded";
                 }
+                var signingCredential: Credential? = nil
                 if (!TeaUtils.Client.equalString(authType, "Anonymous")) {
                     if (TeaUtils.Client.isUnset(self._credential)) {
                         throw Tea.ReuqestError([
@@ -243,16 +248,17 @@ open class Client {
                             "message": "Please set up the credentials correctly. If you are setting them through environment variables, please ensure that ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET are set correctly. See https://help.aliyun.com/zh/sdk/developer-reference/configure-the-alibaba-cloud-accesskey-environment-variable-on-linux-macos-and-windows-systems for more details."
                         ])
                     }
-                    var credentialType: String = try await getType()
+                    signingCredential = try await self.signingCredential()
+                    let credentialType: String = signingCredential?.getType() ?? ""
                     if (TeaUtils.Client.equalString(credentialType, "bearer")) {
-                        var bearerToken: String = try await getBearerToken()
+                        var bearerToken: String = signingCredential?.getBearerToken() ?? ""
                         _request.query["BearerToken"] = bearerToken as! String;
                         _request.query["SignatureType"] = "BEARERTOKEN";
                     }
                     else {
-                        var accessKeyId: String = try await getAccessKeyId()
-                        var accessKeySecret: String = try await getAccessKeySecret()
-                        var securityToken: String = try await getSecurityToken()
+                        var accessKeyId: String = signingCredential?.getAccessKeyId() ?? ""
+                        var accessKeySecret: String = signingCredential?.getAccessKeySecret() ?? ""
+                        var securityToken: String = signingCredential?.getSecurityToken() ?? ""
                         if (!TeaUtils.Client.empty(securityToken)) {
                             _request.query["SecurityToken"] = securityToken as! String;
                         }
@@ -267,6 +273,7 @@ open class Client {
                         _request.query["Signature"] = AlibabaCloudOpenApiUtil.Client.getRPCSignature(signedParam, _request.method, accessKeySecret);
                     }
                 }
+                self.applyCredentialSnapshotUserAgent(&_request.headers, authType, signingCredential)
                 _lastRequest = _request
                 var _response: Tea.TeaResponse = try await Tea.TeaCore.doAction(_request, _runtime)
                 if (TeaUtils.Client.is4xx(_response.statusCode) || TeaUtils.Client.is5xx(_response.statusCode)) {
@@ -417,8 +424,9 @@ open class Client {
                     "x-acs-signature-version": "1.0",
                     "x-acs-version": version as! String,
                     "x-acs-action": action as! String,
-                    "user-agent": TeaUtils.Client.getUserAgent(self._userAgent)
+
                 ], globalHeaders, extendsHeaders, request.headers ?? [:])
+                self.refreshAnonymousUserAgent(&_request.headers, authType)
                 if (!TeaUtils.Client.isUnset(request.body)) {
                     _request.body = Tea.TeaCore.toReadable(TeaUtils.Client.toJSONString(request.body))
                     _request.headers["content-type"] = "application/json; charset=utf-8";
@@ -427,6 +435,7 @@ open class Client {
                 if (!TeaUtils.Client.isUnset(request.query)) {
                     _request.query = Tea.TeaConverter.merge([:], _request.query, request.query ?? [:])
                 }
+                var signingCredential: Credential? = nil
                 if (!TeaUtils.Client.equalString(authType, "Anonymous")) {
                     if (TeaUtils.Client.isUnset(self._credential)) {
                         throw Tea.ReuqestError([
@@ -434,16 +443,17 @@ open class Client {
                             "message": "Please set up the credentials correctly. If you are setting them through environment variables, please ensure that ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET are set correctly. See https://help.aliyun.com/zh/sdk/developer-reference/configure-the-alibaba-cloud-accesskey-environment-variable-on-linux-macos-and-windows-systems for more details."
                         ])
                     }
-                    var credentialType: String = try await getType()
+                    signingCredential = try await self.signingCredential()
+                    let credentialType: String = signingCredential?.getType() ?? ""
                     if (TeaUtils.Client.equalString(credentialType, "bearer")) {
-                        var bearerToken: String = try await getBearerToken()
+                        var bearerToken: String = signingCredential?.getBearerToken() ?? ""
                         _request.headers["x-acs-bearer-token"] = bearerToken as! String;
                         _request.headers["x-acs-signature-type"] = "BEARERTOKEN";
                     }
                     else {
-                        var accessKeyId: String = try await getAccessKeyId()
-                        var accessKeySecret: String = try await getAccessKeySecret()
-                        var securityToken: String = try await getSecurityToken()
+                        var accessKeyId: String = signingCredential?.getAccessKeyId() ?? ""
+                        var accessKeySecret: String = signingCredential?.getAccessKeySecret() ?? ""
+                        var securityToken: String = signingCredential?.getSecurityToken() ?? ""
                         if (!TeaUtils.Client.empty(securityToken)) {
                             _request.headers["x-acs-accesskey-id"] = accessKeyId as! String;
                             _request.headers["x-acs-security-token"] = securityToken as! String;
@@ -452,6 +462,7 @@ open class Client {
                         _request.headers["authorization"] = "acs " + (accessKeyId as! String) + ":" + (AlibabaCloudOpenApiUtil.Client.getROASignature(stringToSign, accessKeySecret));
                     }
                 }
+                self.applyCredentialSnapshotUserAgent(&_request.headers, authType, signingCredential)
                 _lastRequest = _request
                 var _response: Tea.TeaResponse = try await Tea.TeaCore.doAction(_request, _runtime)
                 if (TeaUtils.Client.equalNumber(_response.statusCode, 204)) {
@@ -608,8 +619,9 @@ open class Client {
                     "x-acs-signature-version": "1.0",
                     "x-acs-version": version as! String,
                     "x-acs-action": action as! String,
-                    "user-agent": TeaUtils.Client.getUserAgent(self._userAgent)
+
                 ], globalHeaders, extendsHeaders, request.headers ?? [:])
+                self.refreshAnonymousUserAgent(&_request.headers, authType)
                 if (!TeaUtils.Client.isUnset(request.body)) {
                     var m: [String: Any] = try TeaUtils.Client.assertAsMap(request.body)
                     _request.body = Tea.TeaCore.toReadable(AlibabaCloudOpenApiUtil.Client.toForm(m))
@@ -619,6 +631,7 @@ open class Client {
                 if (!TeaUtils.Client.isUnset(request.query)) {
                     _request.query = Tea.TeaConverter.merge([:], _request.query, request.query ?? [:])
                 }
+                var signingCredential: Credential? = nil
                 if (!TeaUtils.Client.equalString(authType, "Anonymous")) {
                     if (TeaUtils.Client.isUnset(self._credential)) {
                         throw Tea.ReuqestError([
@@ -626,16 +639,17 @@ open class Client {
                             "message": "Please set up the credentials correctly. If you are setting them through environment variables, please ensure that ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET are set correctly. See https://help.aliyun.com/zh/sdk/developer-reference/configure-the-alibaba-cloud-accesskey-environment-variable-on-linux-macos-and-windows-systems for more details."
                         ])
                     }
-                    var credentialType: String = try await getType()
+                    signingCredential = try await self.signingCredential()
+                    let credentialType: String = signingCredential?.getType() ?? ""
                     if (TeaUtils.Client.equalString(credentialType, "bearer")) {
-                        var bearerToken: String = try await getBearerToken()
+                        var bearerToken: String = signingCredential?.getBearerToken() ?? ""
                         _request.headers["x-acs-bearer-token"] = bearerToken as! String;
                         _request.headers["x-acs-signature-type"] = "BEARERTOKEN";
                     }
                     else {
-                        var accessKeyId: String = try await getAccessKeyId()
-                        var accessKeySecret: String = try await getAccessKeySecret()
-                        var securityToken: String = try await getSecurityToken()
+                        var accessKeyId: String = signingCredential?.getAccessKeyId() ?? ""
+                        var accessKeySecret: String = signingCredential?.getAccessKeySecret() ?? ""
+                        var securityToken: String = signingCredential?.getSecurityToken() ?? ""
                         if (!TeaUtils.Client.empty(securityToken)) {
                             _request.headers["x-acs-accesskey-id"] = accessKeyId as! String;
                             _request.headers["x-acs-security-token"] = securityToken as! String;
@@ -644,6 +658,7 @@ open class Client {
                         _request.headers["authorization"] = "acs " + (accessKeyId as! String) + ":" + (AlibabaCloudOpenApiUtil.Client.getROASignature(stringToSign, accessKeySecret));
                     }
                 }
+                self.applyCredentialSnapshotUserAgent(&_request.headers, authType, signingCredential)
                 _lastRequest = _request
                 var _response: Tea.TeaResponse = try await Tea.TeaCore.doAction(_request, _runtime)
                 if (TeaUtils.Client.equalNumber(_response.statusCode, 204)) {
@@ -795,7 +810,7 @@ open class Client {
                     "host": try endpointForRequest(request),
                     "x-acs-version": params.version ?? "",
                     "x-acs-action": params.action ?? "",
-                    "user-agent": getUserAgent(),
+
                     "x-acs-date": AlibabaCloudOpenApiUtil.Client.getTimestamp(),
                     "x-acs-signature-nonce": TeaUtils.Client.getNonce(),
                     "accept": "application/json"
@@ -806,6 +821,8 @@ open class Client {
                         _request.headers = Tea.TeaConverter.merge([:], _request.headers, headers)
                     }
                 }
+                let requestAuthType: String = params.authType ?? ""
+                self.refreshAnonymousUserAgent(&_request.headers, requestAuthType)
                 var signatureAlgorithm: String = TeaUtils.Client.defaultString(self._signatureAlgorithm, "ACS3-HMAC-SHA256")
                 var hashedRequestPayload: String = AlibabaCloudOpenApiUtil.Client.hexEncode(AlibabaCloudOpenApiUtil.Client.hash(TeaUtils.Client.toBytes(""), signatureAlgorithm))
                 if (!TeaUtils.Client.isUnset(request.stream)) {
@@ -837,6 +854,7 @@ open class Client {
                     }
                 }
                 _request.headers["x-acs-content-sha256"] = hashedRequestPayload as! String;
+                var signingCredential: Credential? = nil
                 if (!TeaUtils.Client.equalString(params.authType, "Anonymous")) {
                     if (TeaUtils.Client.isUnset(self._credential)) {
                         throw Tea.ReuqestError([
@@ -844,9 +862,10 @@ open class Client {
                             "message": "Please set up the credentials correctly. If you are setting them through environment variables, please ensure that ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET are set correctly. See https://help.aliyun.com/zh/sdk/developer-reference/configure-the-alibaba-cloud-accesskey-environment-variable-on-linux-macos-and-windows-systems for more details."
                         ])
                     }
-                    var authType: String = try await getType()
-                    if (TeaUtils.Client.equalString(authType, "bearer")) {
-                        var bearerToken: String = try await getBearerToken()
+                    signingCredential = try await self.signingCredential()
+                    let credentialType: String = signingCredential?.getType() ?? ""
+                    if (TeaUtils.Client.equalString(credentialType, "bearer")) {
+                        var bearerToken: String = signingCredential?.getBearerToken() ?? ""
                         _request.headers["x-acs-bearer-token"] = bearerToken as! String;
                         if (TeaUtils.Client.equalString(params.style, "RPC")) {
                             _request.query["SignatureType"] = "BEARERTOKEN";
@@ -856,9 +875,9 @@ open class Client {
                         }
                     }
                     else {
-                        var accessKeyId: String = try await getAccessKeyId()
-                        var accessKeySecret: String = try await getAccessKeySecret()
-                        var securityToken: String = try await getSecurityToken()
+                        var accessKeyId: String = signingCredential?.getAccessKeyId() ?? ""
+                        var accessKeySecret: String = signingCredential?.getAccessKeySecret() ?? ""
+                        var securityToken: String = signingCredential?.getSecurityToken() ?? ""
                         if (!TeaUtils.Client.empty(securityToken)) {
                             _request.headers["x-acs-accesskey-id"] = accessKeyId as! String;
                             _request.headers["x-acs-security-token"] = securityToken as! String;
@@ -866,6 +885,7 @@ open class Client {
                         _request.headers["Authorization"] = AlibabaCloudOpenApiUtil.Client.getAuthorization(_request, signatureAlgorithm, hashedRequestPayload, accessKeyId, accessKeySecret);
                     }
                 }
+                self.applyCredentialSnapshotUserAgent(&_request.headers, requestAuthType, signingCredential)
                 _lastRequest = _request
                 var _response: Tea.TeaResponse = try await Tea.TeaCore.doAction(_request, _runtime)
                 if (TeaUtils.Client.is4xx(_response.statusCode) || TeaUtils.Client.is5xx(_response.statusCode)) {
@@ -1017,27 +1037,32 @@ open class Client {
                         extendsQueries = extendsParameters.queries ?? [:]
                     }
                 }
-                var requestContext: AlibabacloudGatewaySPI.InterceptorContext.Request = AlibabacloudGatewaySPI.InterceptorContext.Request([
-                    "headers": Tea.TeaConverter.merge([:], globalHeaders, extendsHeaders, request.headers ?? [:], headers),
-                    "query": Tea.TeaConverter.merge([:], globalQueries, extendsQueries, request.query ?? [:]),
-                    "body": request.body!,
-                    "stream": request.stream!,
-                    "hostMap": request.hostMap ?? [:],
-                    "pathname": params.pathname ?? "",
-                    "productId": self._productId ?? "",
-                    "action": params.action ?? "",
-                    "version": params.version ?? "",
-                    "protocol": TeaUtils.Client.defaultString(self._protocol, params.protocol_),
-                    "method": TeaUtils.Client.defaultString(self._method, params.method),
-                    "authType": params.authType ?? "",
-                    "bodyType": params.bodyType ?? "",
-                    "reqBodyType": params.reqBodyType ?? "",
-                    "style": params.style ?? "",
-                    "credential": self._credential!,
-                    "signatureVersion": self._signatureVersion ?? "",
-                    "signatureAlgorithm": self._signatureAlgorithm ?? "",
-                    "userAgent": getUserAgent()
-                ])
+                let spiSigning = try await self.spiSigningContext(params.authType)
+                let requestContext = AlibabacloudGatewaySPI.InterceptorContext.Request()
+                requestContext.headers = Tea.TeaConverter.merge([:], globalHeaders, extendsHeaders, request.headers ?? [:], headers)
+                requestContext.query = Tea.TeaConverter.merge([:], globalQueries, extendsQueries, request.query ?? [:])
+                requestContext.body = request.body
+                requestContext.stream = request.stream
+                requestContext.hostMap = request.hostMap ?? [:]
+                requestContext.pathname = params.pathname ?? ""
+                requestContext.productId = self._productId ?? ""
+                requestContext.action = params.action ?? ""
+                requestContext.version = params.version ?? ""
+                requestContext.protocol_ = TeaUtils.Client.defaultString(self._protocol, params.protocol_)
+                requestContext.method = TeaUtils.Client.defaultString(self._method, params.method)
+                requestContext.authType = params.authType ?? ""
+                requestContext.bodyType = params.bodyType ?? ""
+                requestContext.reqBodyType = params.reqBodyType ?? ""
+                requestContext.style = params.style ?? ""
+                requestContext.credential = spiSigning.credential
+                requestContext.signatureVersion = self._signatureVersion ?? ""
+                requestContext.signatureAlgorithm = self._signatureAlgorithm ?? ""
+                var gatewayHeaders = requestContext.headers ?? [:]
+                Utils.applyUserAgentForAuthTypeWithSnapshot(&gatewayHeaders, self._userAgent,
+                    self._disableSdkUserAgentInsights, "a", params.authType ?? "",
+                    spiSigning.type, spiSigning.path)
+                requestContext.userAgent = gatewayHeaders["user-agent"]
+                requestContext.headers = gatewayHeaders
                 var configurationContext: AlibabacloudGatewaySPI.InterceptorContext.Configuration = AlibabacloudGatewaySPI.InterceptorContext.Configuration([
                     "regionId": self._regionId ?? "",
                     "endpoint": try endpointForRequest(request),
@@ -1047,26 +1072,29 @@ open class Client {
                     "network": self._network ?? "",
                     "suffix": self._suffix ?? ""
                 ])
-                var interceptorContext: AlibabacloudGatewaySPI.InterceptorContext = AlibabacloudGatewaySPI.InterceptorContext([
-                    "request": requestContext as! AlibabacloudGatewaySPI.InterceptorContext.Request,
-                    "configuration": configurationContext as! AlibabacloudGatewaySPI.InterceptorContext.Configuration
-                ])
+                let interceptorContext = AlibabacloudGatewaySPI.InterceptorContext()
+                interceptorContext.request = requestContext
+                interceptorContext.configuration = configurationContext
                 var attributeMap: AlibabacloudGatewaySPI.AttributeMap = attributeMapWithEndpointSuffix(AlibabacloudGatewaySPI.AttributeMap([:]))
                 if let localGateway = self._spi as? LocalHTTPGateway {
-                    try await localGateway.prepare(interceptorContext as! AlibabacloudGatewaySPI.InterceptorContext)
+                    try await localGateway.prepare(interceptorContext)
+                    let prepared = interceptorContext.request
                     _request.protocol_ = "HTTP"
                     _request.method = TeaUtils.Client.defaultString(self._method, params.method)
                     if _request.method.isEmpty {
                         _request.method = "POST"
                     }
                     _request.pathname = params.pathname ?? "/"
-                    _request.query = requestContext.query ?? [:]
+                    _request.query = prepared?.query ?? requestContext.query ?? [:]
                     if let body = request.body {
                         _request.body = Tea.TeaCore.toReadable(TeaUtils.Client.toJSONString(body))
                     } else {
                         _request.body = Tea.TeaCore.toReadable("{}")
                     }
-                    var headers: [String: String] = requestContext.headers ?? [:]
+                    var headers: [String: String] = prepared?.headers ?? requestContext.headers ?? [:]
+                    if let userAgent = prepared?.userAgent, (headers["user-agent"] ?? "").isEmpty {
+                        headers["user-agent"] = userAgent
+                    }
                     headers["host"] = try endpointForRequest(request)
                     _request.headers = headers
                     _lastRequest = _request
@@ -1102,11 +1130,10 @@ open class Client {
                 _request.headers = interceptorContext.request!.headers ?? [:]
                 _lastRequest = _request
                 var _response: Tea.TeaResponse = try await Tea.TeaCore.doAction(_request, _runtime)
-                var responseContext: AlibabacloudGatewaySPI.InterceptorContext.Response = AlibabacloudGatewaySPI.InterceptorContext.Response([
-                    "statusCode": _response.statusCode,
-                    "headers": _response.headers,
-                    "body": _response.body
-                ])
+                let responseContext = AlibabacloudGatewaySPI.InterceptorContext.Response()
+                responseContext.statusCode = Int(_response.statusCode)
+                responseContext.headers = _response.headers
+                responseContext.body = _response.body.map { InputStream(data: $0) }
                 interceptorContext.response = responseContext
                 try await self._spi!.modifyResponse(interceptorContext as! AlibabacloudGatewaySPI.InterceptorContext, attributeMap as! AlibabacloudGatewaySPI.AttributeMap)
                 return [
@@ -1275,10 +1302,173 @@ open class Client {
         request.headers = [
             "host": host,
             "date": TeaUtils.Client.getDateUTCString(),
-            "user-agent": getUserAgent(),
+            "user-agent": self._getUserAgentValue(nil, nil, asyncCall: "n"),
             "content-type": "multipart/form-data; boundary=" + boundary
         ]
         return request
+    }
+
+    func _getUserAgentValue(_ authType: String? = nil, _ headers: [String: String]? = nil, asyncCall: String = "a", credentialPath: String? = nil, credentialTypeOverride: String? = nil) -> String {
+        var credentialType: String? = credentialTypeOverride
+        if credentialType == nil, let credential = self._credential {
+            credentialType = credential.getType() as? String
+        }
+        if let authType = authType {
+            credentialType = Utils.credentialTypeForAuthType(headers: headers ?? [:], authType: authType, credentialType: credentialType)
+        }
+        return Utils.getUserAgentValueWithSnapshot(self._userAgent, self._disableSdkUserAgentInsights, asyncCall, credentialType, credentialPath)
+    }
+
+    /// Resolve the anonymous request from its merged caller-supplied headers.
+    func refreshAnonymousUserAgent(_ headers: inout [String: String], _ authType: String) {
+        if authType == "Anonymous" {
+            Utils.applyUserAgentForAuthTypeWithSnapshot(&headers, self._userAgent,
+                self._disableSdkUserAgentInsights, "a", authType, nil, nil)
+        }
+    }
+
+    /// Test seam: the credential packages used by generated SDKs wrap their
+    /// provider behind a concrete client, so unit tests inject the snapshot a
+    /// provider would report. Unset in production, where the path is read from
+    /// the credential object itself.
+    var _credentialPathSnapshotProvider: (() -> String?)?
+
+    /// Reads, never acquires, the acquisition path of the current credential
+    /// snapshot. Absent snapshots make the caller fall back to inference.
+    func credentialPathSnapshot() -> String? {
+        if let provider = self._credentialPathSnapshotProvider {
+            return provider()
+        }
+        return Utils.credentialPathSnapshot(self._credential)
+    }
+
+    /// Re-resolve the official block once the credential snapshot for this call is
+    /// available, so cp reports the path of the acquisition that actually signed
+    /// the request instead of a provider-name inference. The snapshot is read, not
+    /// acquired, so this never triggers a second credential acquisition. A caller
+    /// supplied request-level User-Agent wins and is left untouched.
+    ///
+    /// `signingCredential` is the object the gateway signed with; its cached
+    /// snapshot wins over the shared client state so concurrent clients cannot
+    /// report each other's path.
+    func refreshCredentialPathUserAgent(_ headers: inout [String: String], _ authType: String, _ signingCredential: Any? = nil) {
+        if (TeaUtils.Client.equalString(authType, "Anonymous")) {
+            return
+        }
+        let snapshot = (signingCredential.flatMap { Utils.credentialPathSnapshot($0) }
+            ?? (signingCredential == nil ? self.credentialPathSnapshot() : nil)) ?? ""
+        if snapshot.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return
+        }
+        if headers["user-agent"] != self._getUserAgentValue(authType) {
+            return
+        }
+        headers["user-agent"] = self._getUserAgentValue(authType, credentialPath: snapshot)
+    }
+
+    /// Test seam: unit tests inject the credential snapshot a provider would
+    /// return so the single acquisition point can be counted without reaching a
+    /// metadata or token endpoint. Unset in production.
+    var _credentialSnapshotProvider: (() async throws -> AlibabaCloudCredentials.Credential?)?
+
+    /// One acquisition per request feeds both the signing material and the
+    /// optional acquisition path, so a refresh cannot sign with one snapshot and
+    /// report another.
+    func signingCredential() async throws -> AlibabaCloudCredentials.Credential? {
+        if let provider = self._credentialSnapshotProvider {
+            return try await provider()
+        }
+        return try await self._credential?.getCredential()
+    }
+
+    struct SPISigningContext {
+        let credential: AlibabaCloudCredentials.Client?
+        let path: String?
+        let type: String?
+    }
+
+    /// Freezes the credential acquisition the SPI gateway will sign with, so the
+    /// request-level User-Agent reports the same snapshot instead of reading
+    /// whatever `self._credential` holds once another request has refreshed it.
+    /// The gateway receives a read-only static client built from the snapshot
+    /// material, which keeps the acquisition count at one per request.
+    func spiSigningContext(_ authType: String?) async throws -> SPISigningContext {
+        if (TeaUtils.Client.equalString(authType, "Anonymous")) {
+            return SPISigningContext(credential: self._credential, path: nil, type: nil)
+        }
+        if (TeaUtils.Client.isUnset(self._credential)) {
+            throw Tea.ReuqestError([
+                "code": "InvalidCredentials",
+                "message": "Please set up the credentials correctly. If you are setting them through environment variables, please ensure that ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET are set correctly. See https://help.aliyun.com/zh/sdk/developer-reference/configure-the-alibaba-cloud-accesskey-environment-variable-on-linux-macos-and-windows-systems for more details."
+            ])
+        }
+        guard let snapshot = try await self.signingCredential() else {
+            throw Tea.ReuqestError([
+                "code": "InvalidCredentials",
+                "message": "The credential provider returned no snapshot; cannot sign the request without acquiring credentials again."
+            ])
+        }
+        let path = Utils.credentialPathSnapshot(snapshot)
+        let type = snapshot.getType()
+        let frozenCredential: AlibabaCloudCredentials.Client
+        do {
+            guard let frozen = try self.snapshotCredentialClient(snapshot) else {
+                throw Tea.ReuqestError([
+                    "code": "InvalidCredentials",
+                    "message": "The credential snapshot is missing signing material; cannot fall back to a live credential provider."
+                ])
+            }
+            frozenCredential = frozen
+        } catch let error as Tea.ReuqestError {
+            throw error
+        } catch {
+            throw Tea.ReuqestError([
+                "code": "InvalidCredentials",
+                "message": "The credential snapshot could not be frozen for signing: \(error)"
+            ])
+        }
+        return SPISigningContext(credential: frozenCredential, path: path, type: type)
+    }
+
+    /// Builds a credential client that only serves the frozen snapshot material.
+    /// It never reaches a provider, so signing cannot acquire a second time.
+    func snapshotCredentialClient(_ snapshot: AlibabaCloudCredentials.Credential) throws -> AlibabaCloudCredentials.Client? {
+        var credentialConfig = AlibabaCloudCredentials.Config([:])
+        if (TeaUtils.Client.equalString(snapshot.getType(), "bearer")) {
+            let bearerToken = snapshot.getBearerToken()
+            if bearerToken.isEmpty {
+                return nil
+            }
+            credentialConfig.type = "bearer"
+            credentialConfig.bearerToken = bearerToken
+            return try AlibabaCloudCredentials.Client(credentialConfig)
+        }
+        let accessKeyId = snapshot.getAccessKeyId()
+        let accessKeySecret = snapshot.getAccessKeySecret()
+        if accessKeyId.isEmpty || accessKeySecret.isEmpty {
+            return nil
+        }
+        credentialConfig.accessKeyId = accessKeyId
+        credentialConfig.accessKeySecret = accessKeySecret
+        let securityToken = snapshot.getSecurityToken()
+        if securityToken.isEmpty {
+            credentialConfig.type = "access_key"
+        } else {
+            credentialConfig.type = "sts"
+            credentialConfig.securityToken = securityToken
+        }
+        return try AlibabaCloudCredentials.Client(credentialConfig)
+    }
+
+    /// Assemble the official block from the same credential that signed this request.
+    func applyCredentialSnapshotUserAgent(_ headers: inout [String: String], _ authType: String, _ credential: Any?) {
+        if authType == "Anonymous" {
+            return
+        }
+        let path = credential != nil ? Utils.credentialPathSnapshot(credential) : self.credentialPathSnapshot()
+        let type = (credential as? AlibabaCloudCredentials.Credential)?.getType() ?? self._credential?.getType()
+        Utils.applyUserAgentForAuthTypeWithSnapshot(&headers, self._userAgent,
+            self._disableSdkUserAgentInsights, "a", authType, type, path)
     }
 
     public func getUserAgent() -> String {

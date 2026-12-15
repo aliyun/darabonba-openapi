@@ -15,7 +15,6 @@ const PEM_BEGIN = "-----BEGIN PRIVATE KEY-----\n";
 const PEM_END = "\n-----END PRIVATE KEY-----";
 const DEFAULT_USER_AGENT = `AlibabaCloud (${os.platform()}; ${os.arch()}) Node.js/${process.version} Core/1.0.1 TeaDSL/2`;
 
-
 export class GlobalParameters extends $tea.Model {
   headers?: { [key: string]: string };
   queries?: { [key: string]: string };
@@ -169,6 +168,14 @@ export class Config extends $tea.Model {
   userAgent?: string;
   /**
    * @remarks
+   * disable SDK-side User-Agent insights: skip the SDK default UA environment detection and acua/acuc generation, keeping the legacy User-Agent prefix and appending the configured userAgent verbatim
+   *
+   * @example
+   * false
+   */
+  disableSdkUserAgentInsights?: boolean;
+  /**
+   * @remarks
    * suffix for endpoint
    * 
    * @example
@@ -318,6 +325,7 @@ export class Config extends $tea.Model {
       maxIdleConns: 'maxIdleConns',
       network: 'network',
       userAgent: 'userAgent',
+      disableSdkUserAgentInsights: 'disableSdkUserAgentInsights',
       suffix: 'suffix',
       endpointSuffix: 'endpointSuffix',
       socks5Proxy: 'socks5Proxy',
@@ -358,6 +366,7 @@ export class Config extends $tea.Model {
       maxIdleConns: 'number',
       network: 'string',
       userAgent: 'string',
+      disableSdkUserAgentInsights: 'boolean',
       suffix: 'string',
       endpointSuffix: 'string',
       socks5Proxy: 'string',

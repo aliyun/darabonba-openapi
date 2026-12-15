@@ -13,6 +13,10 @@ public final class LocalHTTPGateway: AlibabacloudGatewaySPI.Client {
     public func prepare(_ context: InterceptorContext) async throws {
         var headers = context.request?.headers ?? [:]
         headers["host"] = context.configuration?.endpoint ?? "127.0.0.1"
+        if let userAgent = context.request?.userAgent, !userAgent.isEmpty,
+           (headers["user-agent"] ?? "").isEmpty {
+            headers["user-agent"] = userAgent
+        }
         context.request = AlibabacloudGatewaySPI.InterceptorContext.Request([
             "protocol": "HTTP",
             "method": context.request?.method ?? "POST",

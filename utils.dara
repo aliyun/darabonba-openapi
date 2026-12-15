@@ -32,6 +32,7 @@ model Config {
   maxIdleConns?: integer(description='max idle conns',example='3',default=''),
   network?: string(description='network for endpoint',example='public',default=''),
   userAgent?: string(description='user agent',example='Alibabacloud/1',default=''),
+  disableSdkUserAgentInsights?: boolean(description='disable SDK-side User-Agent insights: skip the SDK default UA environment detection plus acua/acuc generation and keep the legacy User-Agent prefix, appending the configured userAgent verbatim',example='false'),
   suffix?: string(description='product suffix passed to endpoint rules, such as an internal network suffix. This is not the emergency POP domain suffix.',example='aliyun',default=''),
   endpointSuffix?: string(description='emergency domain suffix that replaces only a generated POP host ending in aliyuncs.com. A caller attribute map that already contains a non-empty endpointSuffix wins over this field. Distinct from suffix, which is passed to endpoint rules.',example='aliyuncs.com',default=''),
   socks5Proxy?: string(description='socks5 proxy',default=''),
@@ -221,7 +222,7 @@ static function getAuthorization(request: $Request, signatureAlgorithm: string, 
 
 
 static function getUserAgent(userAgent: string): string;
- 
+
 /**
  * Get endpoint according to productId, regionId, endpointType, network and suffix
  * @return endpoint
