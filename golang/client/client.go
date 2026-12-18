@@ -2082,7 +2082,7 @@ func doRPCRequest_opResponse(response_ *dara.Response, client *Client, bodyType 
 			return _result, _err
 		}
 
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       byt,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2095,7 +2095,7 @@ func doRPCRequest_opResponse(response_ *dara.Response, client *Client, bodyType 
 			return _result, _err
 		}
 
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       _str,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2109,7 +2109,7 @@ func doRPCRequest_opResponse(response_ *dara.Response, client *Client, bodyType 
 		}
 
 		res := dara.ToMap(obj)
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       res,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2122,7 +2122,7 @@ func doRPCRequest_opResponse(response_ *dara.Response, client *Client, bodyType 
 			return _result, _err
 		}
 
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       arr,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2130,7 +2130,7 @@ func doRPCRequest_opResponse(response_ *dara.Response, client *Client, bodyType 
 
 		return _result, _err
 	} else {
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
 		}, &_result)
@@ -2142,7 +2142,7 @@ func doRPCRequest_opResponse(response_ *dara.Response, client *Client, bodyType 
 
 func doROARequest_opResponse(response_ *dara.Response, client *Client, bodyType *string) (_result map[string]interface{}, _err error) {
 	if dara.IntValue(response_.StatusCode) == 204 {
-		_err = dara.Convert(map[string]map[string]*string{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"headers": response_.Headers,
 		}, &_result)
 
@@ -2214,7 +2214,7 @@ func doROARequest_opResponse(response_ *dara.Response, client *Client, bodyType 
 			return _result, _err
 		}
 
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       byt,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2227,7 +2227,7 @@ func doROARequest_opResponse(response_ *dara.Response, client *Client, bodyType 
 			return _result, _err
 		}
 
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       _str,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2241,7 +2241,7 @@ func doROARequest_opResponse(response_ *dara.Response, client *Client, bodyType 
 		}
 
 		res := dara.ToMap(obj)
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       res,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2254,7 +2254,7 @@ func doROARequest_opResponse(response_ *dara.Response, client *Client, bodyType 
 			return _result, _err
 		}
 
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       arr,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2262,7 +2262,7 @@ func doROARequest_opResponse(response_ *dara.Response, client *Client, bodyType 
 
 		return _result, _err
 	} else {
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
 		}, &_result)
@@ -2274,7 +2274,7 @@ func doROARequest_opResponse(response_ *dara.Response, client *Client, bodyType 
 
 func doROARequestWithForm_opResponse(response_ *dara.Response, client *Client, bodyType *string) (_result map[string]interface{}, _err error) {
 	if dara.IntValue(response_.StatusCode) == 204 {
-		_err = dara.Convert(map[string]map[string]*string{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"headers": response_.Headers,
 		}, &_result)
 
@@ -2345,7 +2345,7 @@ func doROARequestWithForm_opResponse(response_ *dara.Response, client *Client, b
 			return _result, _err
 		}
 
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       byt,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2358,7 +2358,7 @@ func doROARequestWithForm_opResponse(response_ *dara.Response, client *Client, b
 			return _result, _err
 		}
 
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       _str,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2372,7 +2372,7 @@ func doROARequestWithForm_opResponse(response_ *dara.Response, client *Client, b
 		}
 
 		res := dara.ToMap(obj)
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       res,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2385,7 +2385,7 @@ func doROARequestWithForm_opResponse(response_ *dara.Response, client *Client, b
 			return _result, _err
 		}
 
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       arr,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2393,7 +2393,7 @@ func doROARequestWithForm_opResponse(response_ *dara.Response, client *Client, b
 
 		return _result, _err
 	} else {
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
 		}, &_result)
@@ -2480,7 +2480,7 @@ func doRequest_opResponse(response_ *dara.Response, client *Client, params *open
 			return _result, _err
 		}
 
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       byt,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2493,7 +2493,7 @@ func doRequest_opResponse(response_ *dara.Response, client *Client, params *open
 			return _result, _err
 		}
 
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       respStr,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2507,7 +2507,7 @@ func doRequest_opResponse(response_ *dara.Response, client *Client, params *open
 		}
 
 		res := dara.ToMap(obj)
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       res,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2520,7 +2520,7 @@ func doRequest_opResponse(response_ *dara.Response, client *Client, params *open
 			return _result, _err
 		}
 
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       arr,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
@@ -2533,7 +2533,7 @@ func doRequest_opResponse(response_ *dara.Response, client *Client, params *open
 			return _result, _err
 		}
 
-		_err = dara.Convert(map[string]interface{}{
+		_err = convertResponseEnvelope(map[string]interface{}{
 			"body":       anything,
 			"headers":    response_.Headers,
 			"statusCode": dara.IntValue(response_.StatusCode),
