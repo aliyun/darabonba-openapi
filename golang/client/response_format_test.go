@@ -118,7 +118,7 @@ func TestCommonResponseFormatReadError(t *testing.T) {
 	readErr := errors.New("read failed")
 	for _, bodyType := range []string{"byte", "string", "json", "array", "other"} {
 		response := &dara.Response{Body: &formatTestBody{Reader: formatErrorReader{readErr}}}
-		got, err := formatSuccessResponse(response, bodyType, true)
+		got, err := doRequest_opResponse(response, &Client{}, &openapiutil.Params{BodyType: dara.String(bodyType)})
 		if got != nil || err != readErr {
 			t.Fatalf("%s: got %#v, %v; want nil, %v", bodyType, got, err, readErr)
 		}
@@ -166,6 +166,7 @@ func BenchmarkCommonResponseFormat(b *testing.B) {
 				response := &dara.Response{Headers: map[string]*string{"x-id": dara.String("id")}, StatusCode: dara.Int(200)}
 				body := &formatTestBody{Reader: strings.NewReader(payload)}
 				response.Body = body
+				params := &openapiutil.Params{BodyType: dara.String("json")}
 				b.ReportAllocs()
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
@@ -174,7 +175,7 @@ func BenchmarkCommonResponseFormat(b *testing.B) {
 					if legacy {
 						_, err = legacyFormatForTest(response, "json", false, true)
 					} else {
-						_, err = formatSuccessResponse(response, "json", true)
+						_, err = doRequest_opResponse(response, nil, params)
 					}
 					if err != nil {
 						b.Fatal(err)

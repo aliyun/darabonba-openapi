@@ -1591,13 +1591,85 @@ func doRPCRequestWithCtx_opResponse(response_ *dara.Response, client *Client, bo
 
 	}
 
-	return formatSuccessResponse(response_, dara.StringValue(bodyType), false)
+	if dara.StringValue(bodyType) == "binary" {
+		resp := map[string]interface{}{
+			"body":       response_.Body,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}
+		_result = resp
+		return _result, _err
+	} else if dara.StringValue(bodyType) == "byte" {
+		byt, _err := dara.ReadAsBytes(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       byt,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else if dara.StringValue(bodyType) == "string" {
+		_str, _err := dara.ReadAsString(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       _str,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else if dara.StringValue(bodyType) == "json" {
+		obj, _err := dara.ReadAsJSON(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		res := dara.ToMap(obj)
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       res,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else if dara.StringValue(bodyType) == "array" {
+		arr, _err := dara.ReadAsJSON(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       arr,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else {
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	}
 
 }
 
 func doROARequestWithCtx_opResponse(response_ *dara.Response, client *Client, bodyType *string) (_result map[string]interface{}, _err error) {
 	if dara.IntValue(response_.StatusCode) == 204 {
-		return formatResponseHeadersOnly(response_.Headers)
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"headers": response_.Headers,
+		}, &_result)
+
+		return _result, _err
 	}
 
 	if (dara.IntValue(response_.StatusCode) >= 400) && (dara.IntValue(response_.StatusCode) < 600) {
@@ -1651,13 +1723,85 @@ func doROARequestWithCtx_opResponse(response_ *dara.Response, client *Client, bo
 
 	}
 
-	return formatSuccessResponse(response_, dara.StringValue(bodyType), false)
+	if dara.StringValue(bodyType) == "binary" {
+		resp := map[string]interface{}{
+			"body":       response_.Body,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}
+		_result = resp
+		return _result, _err
+	} else if dara.StringValue(bodyType) == "byte" {
+		byt, _err := dara.ReadAsBytes(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       byt,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else if dara.StringValue(bodyType) == "string" {
+		_str, _err := dara.ReadAsString(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       _str,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else if dara.StringValue(bodyType) == "json" {
+		obj, _err := dara.ReadAsJSON(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		res := dara.ToMap(obj)
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       res,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else if dara.StringValue(bodyType) == "array" {
+		arr, _err := dara.ReadAsJSON(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       arr,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else {
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	}
 
 }
 
 func doROAFormRequestWithCtx_opResponse(response_ *dara.Response, client *Client, bodyType *string) (_result map[string]interface{}, _err error) {
 	if dara.IntValue(response_.StatusCode) == 204 {
-		return formatResponseHeadersOnly(response_.Headers)
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"headers": response_.Headers,
+		}, &_result)
+
+		return _result, _err
 	}
 
 	if (dara.IntValue(response_.StatusCode) >= 400) && (dara.IntValue(response_.StatusCode) < 600) {
@@ -1710,7 +1854,75 @@ func doROAFormRequestWithCtx_opResponse(response_ *dara.Response, client *Client
 
 	}
 
-	return formatSuccessResponse(response_, dara.StringValue(bodyType), false)
+	if dara.StringValue(bodyType) == "binary" {
+		resp := map[string]interface{}{
+			"body":       response_.Body,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}
+		_result = resp
+		return _result, _err
+	} else if dara.StringValue(bodyType) == "byte" {
+		byt, _err := dara.ReadAsBytes(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       byt,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else if dara.StringValue(bodyType) == "string" {
+		_str, _err := dara.ReadAsString(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       _str,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else if dara.StringValue(bodyType) == "json" {
+		obj, _err := dara.ReadAsJSON(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		res := dara.ToMap(obj)
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       res,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else if dara.StringValue(bodyType) == "array" {
+		arr, _err := dara.ReadAsJSON(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       arr,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else {
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	}
 
 }
 
@@ -1777,7 +1989,81 @@ func doRequestWithCtx_opResponse(response_ *dara.Response, client *Client, param
 
 	}
 
-	return formatSuccessResponse(response_, dara.StringValue(params.BodyType), true)
+	if dara.StringValue(params.BodyType) == "binary" {
+		resp := map[string]interface{}{
+			"body":       response_.Body,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}
+		_result = resp
+		return _result, _err
+	} else if dara.StringValue(params.BodyType) == "byte" {
+		byt, _err := dara.ReadAsBytes(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       byt,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else if dara.StringValue(params.BodyType) == "string" {
+		respStr, _err := dara.ReadAsString(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       respStr,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else if dara.StringValue(params.BodyType) == "json" {
+		obj, _err := dara.ReadAsJSON(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		res := dara.ToMap(obj)
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       res,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else if dara.StringValue(params.BodyType) == "array" {
+		arr, _err := dara.ReadAsJSON(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       arr,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	} else {
+		anything, _err := dara.ReadAsString(response_.Body)
+		if _err != nil {
+			return _result, _err
+		}
+
+		_err = convertResponseEnvelope(map[string]interface{}{
+			"body":       anything,
+			"headers":    response_.Headers,
+			"statusCode": dara.IntValue(response_.StatusCode),
+		}, &_result)
+
+		return _result, _err
+	}
 
 }
 

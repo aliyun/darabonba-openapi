@@ -9,52 +9,19 @@ import (
 	"github.com/alibabacloud-go/tea/dara"
 )
 
-// formatSuccessResponse builds the common API envelope. DoRequest treats an
-// unrecognized body type as text, while the legacy RPC and ROA methods omit it.
-func formatSuccessResponse(response *dara.Response, bodyType string, readUnknownBody bool) (map[string]interface{}, error) {
-	status := dara.IntValue(response.StatusCode)
-	result := map[string]interface{}{
-		"headers":    response.Headers,
-		"statusCode": status,
+// convertResponseEnvelope normalizes an already parsed common response.
+// The caller transfers ownership of the envelope and its freshly parsed body.
+func convertResponseEnvelope(result map[string]interface{}, out *map[string]interface{}) error {
+	headers, ok := result["headers"].(map[string]*string)
+	if !ok {
+		return dara.Convert(result, out)
 	}
-
-	var body interface{}
-	var err error
-	switch bodyType {
-	case "binary":
-		result["body"] = response.Body
-		return result, nil
-	case "byte":
-		body, err = dara.ReadAsBytes(response.Body)
-	case "json", "array":
-		body, err = dara.ReadAsJSON(response.Body)
-		if err == nil && bodyType == "json" {
-			body = dara.ToMap(body)
-		}
-	default:
-		if bodyType != "string" && !readUnknownBody {
-			return normalizeResponseEnvelope(result, response.Headers)
-		}
-		body, err = dara.ReadAsString(response.Body)
-	}
-	if err != nil {
-		return nil, err
-	}
-	result["body"] = body
-	return normalizeResponseEnvelope(result, response.Headers)
-}
-
-func formatResponseHeadersOnly(headers map[string]*string) (map[string]interface{}, error) {
-	return normalizeResponseEnvelope(map[string]interface{}{"headers": headers}, headers)
-}
-
-func normalizeResponseEnvelope(result map[string]interface{}, headers map[string]*string) (map[string]interface{}, error) {
 	var formattedHeaders interface{}
 	if headers != nil {
 		values := make(map[string]interface{}, len(headers))
 		for key, value := range headers {
 			if !utf8.ValidString(key) || (value != nil && !utf8.ValidString(*value)) {
-				return legacyResponseEnvelope(result)
+				return dara.Convert(result, out)
 			}
 			if value == nil {
 				values[key] = nil
@@ -68,7 +35,7 @@ func normalizeResponseEnvelope(result map[string]interface{}, headers map[string
 	switch body := result["body"].(type) {
 	case string:
 		if !utf8.ValidString(body) {
-			return legacyResponseEnvelope(result)
+			return dara.Convert(result, out)
 		}
 	case []byte:
 		if body == nil {
@@ -80,11 +47,11 @@ func normalizeResponseEnvelope(result map[string]interface{}, headers map[string
 		if body == nil {
 			result["body"] = nil
 		} else if !responseJSONWithinFastDepth(body, 256) {
-			return legacyResponseEnvelope(result)
+			return dara.Convert(result, out)
 		}
 	case []interface{}:
 		if !responseJSONWithinFastDepth(body, 256) {
-			return legacyResponseEnvelope(result)
+			return dara.Convert(result, out)
 		}
 	}
 	// ReadAsJSON creates a fresh tree with json.Number values. The response
@@ -93,7 +60,8 @@ func normalizeResponseEnvelope(result map[string]interface{}, headers map[string
 	if status, ok := result["statusCode"].(int); ok {
 		result["statusCode"] = json.Number(strconv.Itoa(status))
 	}
-	return result, nil
+	*out = result
+	return nil
 }
 
 // The legacy JSON decoder counts the envelope toward its nesting limit.
@@ -117,10 +85,4 @@ func responseJSONWithinFastDepth(value interface{}, remaining int) bool {
 		}
 	}
 	return true
-}
-
-func legacyResponseEnvelope(input map[string]interface{}) (map[string]interface{}, error) {
-	var result map[string]interface{}
-	err := dara.Convert(input, &result)
-	return result, err
 }
