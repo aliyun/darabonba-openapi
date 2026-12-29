@@ -33,6 +33,10 @@ public class OSSPrivateUrlTest {
     // 与产品 Client 相同，经跨包子类访问 protected 辅助方法。
     private static class ProductClient extends Client {
         ProductClient(Config config) throws Exception { super(config); }
+        ProductClient(Config config, String productVersion) throws Exception {
+            super(config);
+            this._attributeMap.key.put("productVersion", productVersion);
+        }
         String resolve(RuntimeOptions runtime) throws Exception { return getOSSPrivateUrl(runtime); }
         void setUploadTestCredential(com.aliyun.credentials.Client credential) { this._credential = credential; }
         Map<String, ?> upload(String url) throws Exception {
@@ -89,7 +93,7 @@ public class OSSPrivateUrlTest {
             String url = "http://127.0.0.1:" + server.getAddress().getPort();
             for (boolean disabled : new boolean[]{false, true}) {
                 ProductClient client = new ProductClient(new Config().setAccessKeyId("test-ak")
-                    .setAccessKeySecret("test-sk").setDisableSdkUserAgentInsights(disabled));
+                    .setAccessKeySecret("test-sk").setDisableSdkUserAgentInsights(disabled), "9.9.9");
                 client.setUploadTestCredential(new com.aliyun.credentials.Client() {
                     @Override
                     public com.aliyun.credentials.models.CredentialModel getCredential() {
@@ -104,6 +108,8 @@ public class OSSPrivateUrlTest {
             assertNull(providers.get(0));
             assertNull(providers.get(1));
             assertTrue(paths.get(0).contains("cp=u;"));
+            assertTrue(paths.get(0).contains(";ep=p;"));
+            assertTrue(paths.get(0).contains(";pv=9.9.9"));
             assertFalse(paths.get(1).contains("acua/"));
         } finally {
             server.stop(0);

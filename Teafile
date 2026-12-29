@@ -1,7 +1,7 @@
 {
   "scope": "alibabacloud",
   "name": "OpenApi",
-  "version": "0.3.27",
+  "version": "0.3.28",
   "main": "./main.tea",
   "maintainers": [
     {
@@ -23,7 +23,7 @@
     "ts": "@alicloud/openapi-client:^0.4.15",
     "go": "github.com/alibabacloud-go/darabonba-openapi/v2/client:v2.0.12",
     "csharp": "AlibabaCloud.OpenApiClient:0.1.17",
-    "java": "com.aliyun:tea-openapi:0.3.22",
+    "java": "com.aliyun:tea-openapi:0.3.23",
     "php": "alibabacloud/darabonba-openapi:^0.2.16",
     "python": "alibabacloud_tea_openapi:0.3.16",
     "python2": "alibabacloud_tea_openapi_py2:0.1.8",
@@ -104,7 +104,7 @@
   },
   "releaselog": {
     "changelog": [
-      "Normalize outbound User-Agent fields across synchronous and asynchronous request entry points, reuse a single credential snapshot per request, and preserve caller-provided User-Agent content when SDK user-agent enrichment is disabled."
+      "Resolve the Core package version from release metadata for User-Agent reporting. Generated clients that register their release after endpoint resolution also report their product package version and endpoint source; previously generated clients retain their existing User-Agent format."
     ],
     "compatible": true
   }

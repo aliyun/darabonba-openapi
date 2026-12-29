@@ -80,6 +80,32 @@ public class ExecuteUserAgentTest {
         }
     }
 
+    private static final class RedirectSpi extends com.aliyun.gateway.spi.Client {
+        private final String endpoint;
+        private String userAgent;
+        private String headerUserAgent;
+
+        RedirectSpi(String endpoint) throws Exception {
+            super();
+            this.endpoint = endpoint;
+        }
+
+        @Override
+        public void modifyConfiguration(InterceptorContext context, AttributeMap attributeMap) {
+        }
+
+        @Override
+        public void modifyRequest(InterceptorContext context, AttributeMap attributeMap) {
+            userAgent = context.request.userAgent;
+            headerUserAgent = context.request.headers.get("user-agent");
+            context.request.headers.put("host", endpoint);
+        }
+
+        @Override
+        public void modifyResponse(InterceptorContext context, AttributeMap attributeMap) {
+        }
+    }
+
     private static CredentialModel stsModel() {
         return CredentialModel.builder()
                 .accessKeyId("ak")
@@ -150,8 +176,11 @@ public class ExecuteUserAgentTest {
 
         String wire = lastWireUserAgent();
         Assert.assertEquals(spi.userAgent, wire);
-        Assert.assertTrue(wire.startsWith(com.aliyun.teautil.Common.getUserAgent(null) + " " + Client.ACUA_PREFIX + " ("));
+        Assert.assertTrue(wire.startsWith(com.aliyun.teautil.Common.getUserAgent(null) + " " + Client.ACUA_PHASE2_PREFIX + " ("));
         Assert.assertTrue(wire.contains(";cp=p,t;"));
+        Assert.assertTrue(wire.contains(";ep=p;"));
+        Assert.assertTrue(wire.contains(";pv=n"));
+        Assert.assertFalse(wire.contains(";f="));
         Assert.assertTrue(wire.endsWith(" " + Client.ACUC_PREFIX + " (config.userAgent)"));
         Assert.assertFalse(wire.contains(" cp=u"));
     }
@@ -185,6 +214,27 @@ public class ExecuteUserAgentTest {
         String wire = lastWireUserAgent();
         Assert.assertEquals(spi.userAgent, wire);
         Assert.assertEquals(com.aliyun.teautil.Common.getUserAgent("caller acua/1.0.0 (l=Java)"), wire);
+        Assert.assertEquals(1, credential.calls);
+    }
+
+    @Test
+    public void executeDisabledInsightsDoesNotRewriteCallerAfterSpiRedirectsHost() throws Exception {
+        stubFor(any(anyUrl()).willReturn(aResponse().withStatus(200).withBody("{}")));
+        CountingCredential credential = new CountingCredential(stsModel());
+        String caller = "caller acua/1.0.0 (l=Java;ep=p)";
+        Client client = new Client(config(caller, Boolean.TRUE, credential));
+        RedirectSpi spi = new RedirectSpi("127.0.0.1:" + wireMock.port());
+        client._spi = spi;
+
+        client.execute(params("AK"), new OpenApiRequest(), runtime());
+
+        String expected = com.aliyun.teautil.Common.getUserAgent(caller);
+        List<LoggedRequest> redirected = findAll(anyRequestedFor(anyUrl()));
+        Assert.assertEquals(1, redirected.size());
+        Assert.assertEquals("127.0.0.1:" + wireMock.port(), redirected.get(0).getHeader("host"));
+        Assert.assertEquals(expected, redirected.get(0).getHeader("user-agent"));
+        Assert.assertEquals(expected, spi.userAgent);
+        Assert.assertEquals(expected, spi.headerUserAgent);
         Assert.assertEquals(1, credential.calls);
     }
 }
