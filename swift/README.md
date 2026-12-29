@@ -12,12 +12,14 @@ English | [简体中文](README-CN.md)
 
 ## Installation
 
+Starting with Core 1.2.0, newly generated clients register the product release and endpoint source after endpoint resolution. Release Core before updating product SDKs. Older product packages keep their existing User-Agent format when only Core is upgraded.
+
 ### CocoaPods
 
 [CocoaPods](https://cocoapods.org) is a dependency manager for Cocoa projects. For usage and installation instructions, visit their website. To integrate `AlibabacloudOpenApi` into your Xcode project using CocoaPods, specify it in your `Podfile`:
 
 ```ruby
-pod 'AlibabacloudOpenApi', '~> 1.0.0'
+pod 'AlibabacloudOpenApi', '~> 1.2.0'
 ```
 
 To install `AlibabaCloudCredentials` 1.0.4 from Git, add the credentials dependency shown below to the same target in your application's `Podfile`. If you use the current `AlibabacloudOpenApi`, also add the other two entries. Copy [TeaFileForm.podspec](CocoaPods/TeaFileForm.podspec) into `CocoaPods/` next to your `Podfile`, then run `pod install`. This podspec downloads `TeaFileForm` from its official `1.0.4` tag and uses the SwiftPM version range, which allows `Tea` 1.1.0.
@@ -39,7 +41,7 @@ To verify the SDK in this checkout, run `pod install` in `swift`. The repository
 To integrate `AlibabacloudOpenApi` into your Xcode project using [Carthage](https://github.com/Carthage/Carthage), specify it in your `Cartfile`:
 
 ```ogdl
-github "alibabacloud-sdk-swift/darabonba-openapi" "1.0.0"
+github "alibabacloud-sdk-swift/darabonba-openapi" "1.2.0"
 ```
 
 ### Swift Package Manager
@@ -48,7 +50,7 @@ To integrate `AlibabacloudOpenApi` into your Xcode project using [Swift Package 
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/alibabacloud-sdk-swift/darabonba-openapi.git", from: "1.0.0")
+    .package(url: "https://github.com/alibabacloud-sdk-swift/darabonba-openapi.git", from: "1.2.0")
 ]
 ```
 

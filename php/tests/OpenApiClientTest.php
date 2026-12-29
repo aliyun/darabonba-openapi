@@ -69,9 +69,180 @@ class SigningStubGateway extends \Darabonba\GatewaySpi\Client
     }
 }
 
+class PropertyOnlyGateway extends SigningStubGateway
+{
+    public $seen = [];
+
+    public function modifyConfiguration($context, $attributeMap)
+    {
+        $context->request->protocol = 'HTTP';
+        $context->request->headers = [];
+        $context->request->userAgent = 'gateway-property';
+    }
+
+    public function modifyRequest($context, $attributeMap)
+    {
+        $this->seen[] = $context->request->userAgent;
+        $context->request->headers['host'] = $context->configuration->endpoint;
+        $context->request->headers['user-agent'] = $context->request->userAgent;
+    }
+}
+
+class Phase2UnmarkedClient extends OpenApiClient
+{
+}
+
+class Phase2EndpointStubGateway extends SigningStubGateway
+{
+    private $endpointSource;
+
+    public function __construct($endpointSource = null)
+    {
+        $this->endpointSource = $endpointSource;
+    }
+
+    public function modifyConfiguration($context, $attributeMap)
+    {
+        $context->request->protocol = 'HTTP';
+        $context->configuration->endpoint = 'spi-endpoint.invalid';
+        $context->request->headers['host'] = '127.0.0.1:8000';
+        if ($this->endpointSource !== null) {
+            if ($attributeMap->key === null) {
+                $attributeMap->key = [];
+            }
+            $attributeMap->key['endpointSource'] = $this->endpointSource;
+        }
+    }
+}
+
 /**
  * Credential model carrying the path reported by one acquisition snapshot.
  */
+class Phase2SuffixStateGateway extends SigningStubGateway
+{
+    public $seen = [];
+
+    public function modifyConfiguration($context, $attributeMap)
+    {
+        parent::modifyConfiguration($context, $attributeMap);
+        if ($attributeMap->key['endpointSuffix'] !== 'example.net') {
+            throw new \RuntimeException('missing endpoint suffix');
+        }
+        $this->seen[] = isset($attributeMap->key['x-spi-state']) ? $attributeMap->key['x-spi-state'] : null;
+        $attributeMap->key['x-spi-state'] = 'persisted';
+    }
+}
+
+class Phase2FinalAuthorityStubGateway extends SigningStubGateway
+{
+    private $endpoint;
+    private $endpointSource;
+    private $host;
+    private $keepHost;
+
+    public function __construct($endpoint, $endpointSource, $host = null, $keepHost = false)
+    {
+        $this->endpoint = $endpoint;
+        $this->endpointSource = $endpointSource;
+        $this->host = $host;
+        $this->keepHost = $keepHost;
+    }
+
+    public function modifyConfiguration($context, $attributeMap)
+    {
+        $context->request->protocol = 'HTTP';
+        if ($this->endpoint !== null) {
+            $context->configuration->endpoint = $this->endpoint;
+        }
+        if ($this->endpointSource !== null) {
+            $attributeMap->key['endpointSource'] = $this->endpointSource;
+        }
+        if ($this->host !== null) {
+            $context->request->headers['host'] = $this->host;
+        }
+    }
+
+    public function modifyRequest($context, $attributeMap)
+    {
+        if (!$this->keepHost) {
+            $context->request->headers['host'] = $context->configuration->endpoint;
+        }
+        $context->request->headers['user-agent'] = $context->request->userAgent;
+    }
+}
+
+class Phase2FinalAuthorityRegressionGateway extends SigningStubGateway
+{
+    private $host;
+    private $endpoint;
+    private $setEndpoint;
+    private $endpointSource;
+    private $configurationUserAgent;
+    private $mixedCaseUserAgent;
+    public $responseGatewayUserAgent;
+
+    public function __construct($host, $endpoint = null, $setEndpoint = false, $endpointSource = null,
+        $configurationUserAgent = null, $mixedCaseUserAgent = null)
+    {
+        $this->host = $host;
+        $this->endpoint = $endpoint;
+        $this->setEndpoint = $setEndpoint;
+        $this->endpointSource = $endpointSource;
+        $this->configurationUserAgent = $configurationUserAgent;
+        $this->mixedCaseUserAgent = $mixedCaseUserAgent;
+    }
+
+    public function modifyConfiguration($context, $attributeMap)
+    {
+        $context->request->protocol = 'HTTP';
+        if ($this->setEndpoint) {
+            $context->configuration->endpoint = $this->endpoint;
+        }
+        if ($this->endpointSource !== null) {
+            $attributeMap->key['endpointSource'] = $this->endpointSource;
+        }
+        if ($this->configurationUserAgent !== null) {
+            $context->request->headers = ['user-agent' => $this->configurationUserAgent];
+            $context->request->userAgent = $this->configurationUserAgent;
+        }
+    }
+
+    public function modifyRequest($context, $attributeMap)
+    {
+        $context->request->headers['host'] = $this->host;
+        if ($this->mixedCaseUserAgent !== null) {
+            $context->request->headers = [
+                'User-Agent' => $this->mixedCaseUserAgent,
+                'user-agent' => $context->request->userAgent,
+                'host' => $this->host,
+            ];
+        } elseif ($this->configurationUserAgent === null) {
+            $context->request->headers['user-agent'] = $context->request->userAgent;
+        }
+    }
+
+    public function modifyResponse($context, $attributeMap)
+    {
+        $this->responseGatewayUserAgent = isset($context->request->headers['User-Agent']) ?
+            $context->request->headers['User-Agent'] : null;
+    }
+}
+
+class EmptyKeyGateway extends Phase2FinalAuthorityRegressionGateway
+{
+    public function modifyConfiguration($context, $attributeMap)
+    {
+        parent::modifyConfiguration($context, $attributeMap);
+        $attributeMap->key = null;
+    }
+
+    public function modifyRequest($context, $attributeMap)
+    {
+        parent::modifyRequest($context, $attributeMap);
+        $attributeMap->key = null;
+    }
+}
+
 class SnapshotCredentialModel
 {
     public $accessKeyId = 'snapshot-ak';
@@ -519,8 +690,7 @@ class OpenApiClientTest extends TestCase
             "bodyType" => "sse"
         ]);
         $credentialPath = class_exists('AlibabaCloud\\Credentials\\Utils\\CredentialPath') ? 'p,t' : null;
-        $block = ' ' . UseragentClient::ACUA_PREFIX . ' (' . $this->invokeUserAgentHelper('formatUserAgentFields', $this->invokeUserAgentHelper('officialUserAgentFields', 'n', 'sts', 'static_sts', $credentialPath)) . ')';
-        $expected = Utils::getUserAgent("") . $block . ' acuc/0.1 (example)';
+        $expected = UseragentClient::getUserAgentValue('example', false, 'n', 'sts', 'static_sts', $credentialPath, 'p', 'n');
         $seen = false;
         foreach ($client->callSSEApi($params, $request, $runtime) as $event) {
             $wire = self::getResponseHeader($event->headers, 'user-agent');
@@ -555,8 +725,8 @@ class OpenApiClientTest extends TestCase
         $seen = false;
         foreach ($client->callSSEApi($params, $request, $runtime) as $event) {
             $credentialPath = class_exists('AlibabaCloud\\Credentials\\Utils\\CredentialPath') ? 'p,t' : null;
-            $this->assertEquals(Utils::getUserAgent("") . ' ' . UseragentClient::ACUA_PREFIX . ' (' . $this->invokeUserAgentHelper('formatUserAgentFields', $this->invokeUserAgentHelper('officialUserAgentFields', 'n', 'sts', 'static_sts', $credentialPath)) . ')',
-                self::getResponseHeader($event->headers, 'user-agent'));
+            $expected = UseragentClient::getUserAgentValue('', false, 'n', 'sts', 'static_sts', $credentialPath, 'p', 'n');
+            $this->assertEquals($expected, self::getResponseHeader($event->headers, 'user-agent'));
             $seen = true;
         }
         $this->assertTrue($seen);
@@ -616,6 +786,368 @@ class OpenApiClientTest extends TestCase
         $this->assertTrue(strpos($haystack, $needle) === false, 'did not expect "' . $needle . '" in "' . $haystack . '"');
     }
 
+    public function testUserAgentPhase2AllRequestPaths()
+    {
+        self::ensureMockServer();
+        $config = self::createConfig();
+        $config->protocol = 'HTTP';
+        $config->endpoint = '127.0.0.1:8000';
+        $client = new OpenApiClient($config);
+        $runtime = self::createRuntimeOptions();
+        $params = new Params([
+            'action' => 'TestAPI',
+            'version' => '2022-06-01',
+            'protocol' => 'HTTPS',
+            'pathname' => '/',
+            'method' => 'POST',
+            'authType' => 'Anonymous',
+            'style' => 'ROA',
+            'reqBodyType' => 'json',
+            'bodyType' => 'json',
+        ]);
+        $wires = [];
+        $response = $client->doRPCRequest('TestAPI', '2022-06-01', 'HTTPS', 'POST', 'Anonymous', 'json', self::createOpenApiRequest(), $runtime);
+        $wires[] = self::getResponseHeader($response['headers'], 'user-agent');
+        $response = $client->doROARequest('TestAPI', '2022-06-01', 'HTTPS', 'POST', 'Anonymous', '/', 'json', self::createOpenApiRequest(), $runtime);
+        $wires[] = self::getResponseHeader($response['headers'], 'user-agent');
+        $response = $client->doROARequestWithForm('TestAPI', '2022-06-01', 'HTTPS', 'POST', 'Anonymous', '/', 'json', self::createOpenApiRequest(), $runtime);
+        $wires[] = self::getResponseHeader($response['headers'], 'user-agent');
+        $response = $client->doRequest($params, self::createOpenApiRequest(), $runtime);
+        $wires[] = self::getResponseHeader($response['headers'], 'user-agent');
+        $response = $client->callApi($params, self::createOpenApiRequest(), $runtime);
+        $wires[] = self::getResponseHeader($response['headers'], 'user-agent');
+        $params->bodyType = 'sse';
+        $params->pathname = '/sse';
+        foreach ($client->callSSEApi($params, self::createOpenApiRequest(), $runtime) as $event) {
+            $wires[] = self::getResponseHeader($event->headers, 'user-agent');
+        }
+        $this->assertTrue(count($wires) >= 6);
+        foreach ($wires as $wire) {
+            $this->checkWireContains(' acua/1.0.0 (', $wire);
+            $this->checkWireContains(';ep=p;', $wire);
+            $this->checkWireContains(';pv=n;', $wire);
+            $this->checkWireNotContains('acua/0.5.0', $wire);
+        }
+    }
+
+    public function testUserAgentPhase2SubclassAndEndpointMetadata()
+    {
+        self::ensureMockServer();
+        $config = self::createConfig();
+        $config->protocol = 'HTTP';
+        $config->endpoint = '127.0.0.1:8000';
+        $unmarked = new Phase2UnmarkedClient($config);
+        $response = $unmarked->doRPCRequest('TestAPI', '2022-06-01', 'HTTPS', 'POST', 'Anonymous', 'json', self::createOpenApiRequest(), self::createRuntimeOptions());
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(' acua/1.0.0 (', $wire);
+        $this->checkWireContains(';ep=u;', $wire);
+        $this->checkWireNotContains(';pv=', $wire);
+
+        $request = self::createOpenApiRequest();
+        $request->endpointOverride = '127.0.0.1:8000';
+        $response = $unmarked->doRPCRequest('TestAPI', '2022-06-01', 'HTTPS', 'POST', 'Anonymous', 'json', $request, self::createRuntimeOptions());
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';ep=p;', $wire);
+        $this->checkWireNotContains(';pv=', $wire);
+
+        $generated = new Phase2UnmarkedClient(new Config(['protocol' => 'HTTP']));
+        $endpoint = new \ReflectionProperty(OpenApiClient::class, '_endpoint');
+        $endpoint->setAccessible(true);
+        $endpoint->setValue($generated, '127.0.0.1:8000');
+        $attributes = new \ReflectionProperty(OpenApiClient::class, '_attributeMap');
+        $attributes->setAccessible(true);
+        $map = new \Darabonba\GatewaySpi\Models\AttributeMap([]);
+        $map->key = ['productVersion' => '1.2.3', 'endpointSource' => 'l'];
+        $attributes->setValue($generated, $map);
+        $response = $generated->doRPCRequest('TestAPI', '2022-06-01', 'HTTPS', 'POST', 'Anonymous', 'json', self::createOpenApiRequest(), self::createRuntimeOptions());
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';ep=l;', $wire);
+        $this->checkWireContains(';pv=1.2.3;', $wire);
+
+        $metadataMethod = new \ReflectionMethod(OpenApiClient::class, 'userAgentMetadata');
+        $metadataMethod->setAccessible(true);
+        $direct = new OpenApiClient(new Config([]));
+        $this->assertSame(['endpointSource' => 'u', 'productVersion' => 'n'], $metadataMethod->invoke($direct, null));
+        $this->assertSame(['endpointSource' => 'u', 'productVersion' => null], $metadataMethod->invoke($unmarked, null));
+    }
+
+    public function testUserAgentEndpointSourceUpdateKeepsOtherFields()
+    {
+        $headers = ['User-Agent' => 'caller acua/1.0.0 (ep=p;pv=1.2.3)', 'x-other' => 'unchanged'];
+        UseragentClient::applyUserAgentEndpointSource($headers, 'l');
+        $this->assertSame('caller acua/1.0.0 (ep=l;pv=1.2.3)', $headers['User-Agent']);
+        $this->assertSame('unchanged', $headers['x-other']);
+        UseragentClient::applyUserAgentEndpointSource($headers, 'invalid');
+        $this->assertSame('caller acua/1.0.0 (ep=l;pv=1.2.3)', $headers['User-Agent']);
+
+        $client = new Phase2UnmarkedClient(new Config([]));
+        $rule = new \ReflectionProperty(OpenApiClient::class, '_endpointRule');
+        $rule->setAccessible(true);
+        $rule->setValue($client, 'central');
+        $metadata = new \ReflectionMethod(OpenApiClient::class, 'userAgentMetadata');
+        $metadata->setAccessible(true);
+        $this->assertSame('l', $metadata->invoke($client, null)['endpointSource']);
+
+        $source = new \Darabonba\GatewaySpi\Models\AttributeMap([]);
+        $source->key = ['endpointSource' => 'l', 'x-state' => 'before', 'x-delete' => 'before'];
+        $source->attributes = ['x-delete-attr' => 'before'];
+        $copy = new \ReflectionMethod(OpenApiClient::class, 'copyAttributeMap');
+        $copy->setAccessible(true);
+        $before = $copy->invoke($client, $source);
+        $request = $copy->invoke($client, $source);
+        $request->key['x-state'] = 'after';
+        $request->key['endpointSource'] = 's';
+        unset($request->key['x-delete']);
+        $request->attributes = ['x-state-attr' => 'after'];
+        $merge = new \ReflectionMethod(OpenApiClient::class, 'mergeAttributeMap');
+        $merge->setAccessible(true);
+        $merge->invoke($client, $source, $before, $request);
+        $this->assertSame('after', $source->key['x-state']);
+        $this->assertArrayNotHasKey('x-delete', $source->key);
+        $this->assertSame('l', $source->key['endpointSource']);
+        $this->assertSame('after', $source->attributes['x-state-attr']);
+        $this->assertArrayNotHasKey('x-delete-attr', $source->attributes);
+
+        $source->key = ['endpointSource' => 'l', 'x' => 'old'];
+        $source->attributes = ['x' => 'old'];
+        $beforeA = $copy->invoke($client, $source);
+        $requestA = $copy->invoke($client, $source);
+        $beforeB = $copy->invoke($client, $source);
+        $requestB = $copy->invoke($client, $source);
+        $requestB->key['x'] = 'new';
+        $requestB->attributes['x'] = 'new';
+        $merge->invoke($client, $source, $beforeB, $requestB);
+        $merge->invoke($client, $source, $beforeA, $requestA);
+        $this->assertSame('new', $source->key['x']);
+        $this->assertSame('new', $source->attributes['x']);
+        $this->assertSame('l', $source->key['endpointSource']);
+    }
+
+    public function testUserAgentPhase2SpiEndpointChanges()
+    {
+        self::ensureMockServer();
+        $params = new Params([
+            'action' => 'TestAPI',
+            'version' => '2022-06-01',
+            'protocol' => 'HTTPS',
+            'pathname' => '/',
+            'method' => 'POST',
+            'authType' => 'Anonymous',
+            'style' => 'RPC',
+            'reqBodyType' => 'formData',
+            'bodyType' => 'json',
+        ]);
+        foreach ([[null, 'u'], ['p', 'u'], ['s', 'u']] as $case) {
+            $config = self::createConfig();
+            $config->protocol = 'HTTP';
+            $config->endpoint = '127.0.0.1:8000';
+            $client = new OpenApiClient($config);
+            $client->setGatewayClient(new Phase2EndpointStubGateway($case[0]));
+            $response = $client->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+            $wire = self::getResponseHeader($response['headers'], 'user-agent');
+            $this->checkWireContains(' acua/1.0.0 (', $wire);
+            $this->checkWireContains(';ep=' . $case[1] . ';', $wire);
+            $this->checkWireContains(';pv=n;', $wire);
+        }
+
+        $config = self::createConfig();
+        $config->protocol = 'HTTP';
+        $config->endpoint = 'configured-endpoint.invalid';
+        $client = new OpenApiClient($config);
+        $client->setGatewayClient(new SigningStubGateway());
+        $request = self::createOpenApiRequest();
+        $request->endpointOverride = '127.0.0.1:8000';
+        $response = $client->execute($params, $request, self::createRuntimeOptions());
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';ep=p;', $wire);
+        $this->checkWireContains(';pv=n;', $wire);
+    }
+
+    public function testPropertyOnlyGatewayUserAgentIsPreserved()
+    {
+        self::ensureMockServer();
+        $config = self::createConfig();
+        $config->protocol = 'HTTP';
+        $config->endpoint = '127.0.0.1:8000';
+        $client = new OpenApiClient($config);
+        $gateway = new PropertyOnlyGateway();
+        $client->setGatewayClient($gateway);
+        $params = new Params([
+            'action' => 'TestAPI', 'version' => '2022-06-01', 'protocol' => 'HTTPS',
+            'pathname' => '/', 'method' => 'POST', 'authType' => 'Anonymous',
+            'style' => 'RPC', 'reqBodyType' => 'formData', 'bodyType' => 'json',
+        ]);
+        $response = $client->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $this->assertSame('gateway-property', self::getResponseHeader($response['headers'], 'user-agent'));
+        $this->assertSame(['gateway-property'], $gateway->seen);
+    }
+
+    public function testUserAgentFinalAuthoritySourceRules()
+    {
+        self::ensureMockServer();
+        $params = new Params([
+            'action' => 'TestAPI', 'version' => '2022-06-01', 'protocol' => 'HTTPS',
+            'pathname' => '/', 'method' => 'POST', 'authType' => 'Anonymous',
+            'style' => 'RPC', 'reqBodyType' => 'formData', 'bodyType' => 'json',
+        ]);
+
+        $product = new OpenApiClient(new Config(['protocol' => 'HTTP']));
+        $productId = new \ReflectionProperty(OpenApiClient::class, '_productId');
+        $productId->setAccessible(true);
+        $productId->setValue($product, 'test');
+        $product->setGatewayClient(new Phase2FinalAuthorityStubGateway('127.0.0.1:8000', null));
+        $response = $product->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';ep=l;', $wire);
+
+        $provided = new OpenApiClient(new Config(['protocol' => 'HTTP', 'endpoint' => 'original.invalid']));
+        $provided->setGatewayClient(new Phase2FinalAuthorityStubGateway('127.0.0.1:8000', 'p'));
+        $response = $provided->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';ep=p;', $wire);
+
+        $unknown = new OpenApiClient(new Config(['protocol' => 'HTTP', 'endpoint' => 'original.invalid']));
+        $unknown->setGatewayClient(new Phase2FinalAuthorityStubGateway(null, 's', '127.0.0.1:8000', true));
+        $response = $unknown->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';ep=u;', $wire);
+    }
+
+    public function testUserAgentFinalAuthorityEquivalenceAndGatewayOwnership()
+    {
+        self::ensureMockServer();
+        $params = new Params([
+            'action' => 'TestAPI', 'version' => '2022-06-01', 'protocol' => 'HTTPS',
+            'pathname' => '/', 'method' => 'POST', 'authType' => 'Anonymous',
+            'style' => 'RPC', 'reqBodyType' => 'formData', 'bodyType' => 'json',
+        ]);
+        $attributes = new \ReflectionProperty(OpenApiClient::class, '_attributeMap');
+        $attributes->setAccessible(true);
+
+        $equivalent = new OpenApiClient(new Config(['protocol' => 'HTTP', 'endpoint' => 'original.invalid']));
+        $equivalent->setGatewayClient(new Phase2FinalAuthorityRegressionGateway(
+            'localhost:8000', 'LOCALHOST:8000', true, 'p'));
+        $response = $equivalent->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $this->checkWireContains(';ep=p;', self::getResponseHeader($response['headers'], 'user-agent'));
+
+        $empty = new OpenApiClient(new Config(['protocol' => 'HTTP']));
+        $attributes->getValue($empty)->key['endpointSource'] = 'l';
+        $empty->setGatewayClient(new Phase2FinalAuthorityRegressionGateway(
+            '127.0.0.1:8000', null, true));
+        $response = $empty->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $this->checkWireContains(';ep=u;', self::getResponseHeader($response['headers'], 'user-agent'));
+
+        $gatewayUserAgent = 'gateway-config acua/1.0.0 (ep=p;pv=n)';
+        $configured = new OpenApiClient(new Config(['protocol' => 'HTTP', 'endpoint' => 'original.invalid']));
+        $configured->setGatewayClient(new Phase2FinalAuthorityRegressionGateway(
+            '127.0.0.1:8000', null, false, null, $gatewayUserAgent));
+        $response = $configured->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $this->assertSame($gatewayUserAgent, self::getResponseHeader($response['headers'], 'user-agent'));
+
+        $mixedGateway = new Phase2FinalAuthorityRegressionGateway(
+            '127.0.0.1:8000', null, false, null, null, $gatewayUserAgent);
+        $mixed = new OpenApiClient(new Config(['protocol' => 'HTTP', 'endpoint' => 'original.invalid']));
+        $attributes->getValue($mixed)->key['endpointSource'] = 'p';
+        $mixed->setGatewayClient($mixedGateway);
+        $mixed->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $this->assertSame($gatewayUserAgent, $mixedGateway->responseGatewayUserAgent);
+    }
+
+    public function testUserAgentSuffixOverlayMergesStateWithoutPersistingDefault()
+    {
+        self::ensureMockServer();
+        $params = new Params([
+            'action' => 'TestAPI', 'version' => '2022-06-01', 'protocol' => 'HTTPS',
+            'pathname' => '/', 'method' => 'POST', 'authType' => 'Anonymous',
+            'style' => 'RPC', 'reqBodyType' => 'formData', 'bodyType' => 'json',
+        ]);
+        $client = new OpenApiClient(new Config([
+            'protocol' => 'HTTP', 'endpoint' => '127.0.0.1:8000', 'endpointSuffix' => 'example.net'
+        ]));
+        $gateway = new Phase2SuffixStateGateway();
+        $client->setGatewayClient($gateway);
+        $client->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $client->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $this->assertSame([null, 'persisted'], $gateway->seen);
+        $attributes = new \ReflectionProperty(OpenApiClient::class, '_attributeMap');
+        $attributes->setAccessible(true);
+        $this->assertArrayNotHasKey('endpointSuffix', $attributes->getValue($client)->key);
+    }
+
+    public function testUserAgentEmptySpiKeyDoesNotBlockRequest()
+    {
+        self::ensureMockServer();
+        $params = new Params([
+            'action' => 'TestAPI', 'version' => '2022-06-01', 'protocol' => 'HTTPS',
+            'pathname' => '/', 'method' => 'POST', 'authType' => 'Anonymous',
+            'style' => 'RPC', 'reqBodyType' => 'formData', 'bodyType' => 'json',
+        ]);
+        $client = new OpenApiClient(new Config([
+            'protocol' => 'HTTP', 'endpoint' => '127.0.0.1:8000'
+        ]));
+        $client->setGatewayClient(new EmptyKeyGateway('127.0.0.1:8000'));
+        $response = $client->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $this->assertSame(200, $response['statusCode']);
+    }
+
+    public function testUserAgentDisabledInsightsPreserveCallerOfficialSegment()
+    {
+        self::ensureMockServer();
+        $params = new Params([
+            'action' => 'TestAPI', 'version' => '2022-06-01', 'protocol' => 'HTTPS',
+            'pathname' => '/', 'method' => 'POST', 'authType' => 'Anonymous',
+            'style' => 'RPC', 'reqBodyType' => 'formData', 'bodyType' => 'json',
+        ]);
+        $client = new OpenApiClient(new Config([
+            'protocol' => 'HTTP', 'endpoint' => 'original.invalid',
+            'disableSdkUserAgentInsights' => true,
+            'userAgent' => 'caller acua/1.0.0 (ep=p;pv=custom)'
+        ]));
+        $client->setGatewayClient(new Phase2FinalAuthorityRegressionGateway(
+            '127.0.0.1:8000', '127.0.0.1:8000', true
+        ));
+        $response = $client->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains('acua/1.0.0 (ep=p;pv=custom)', $wire);
+        $this->checkWireNotContains('acua/1.0.0 (ep=u;pv=custom)', $wire);
+    }
+
+    public function testUserAgentSpiLocationIsRequestScopedAndDoesNotLeak()
+    {
+        self::ensureMockServer();
+        $params = new Params([
+            'action' => 'TestAPI', 'version' => '2022-06-01', 'protocol' => 'HTTPS',
+            'pathname' => '/', 'method' => 'POST', 'authType' => 'Anonymous',
+            'style' => 'RPC', 'reqBodyType' => 'formData', 'bodyType' => 'json',
+        ]);
+        $config = self::createConfig();
+        $config->protocol = 'HTTP';
+        $config->endpoint = '127.0.0.1:8000';
+        $client = new OpenApiClient($config);
+        $attributes = new \ReflectionProperty(OpenApiClient::class, '_attributeMap');
+        $attributes->setAccessible(true);
+        $map = $attributes->getValue($client);
+        $map->key['endpointSource'] = 's';
+        $client->setGatewayClient(new Phase2EndpointStubGateway());
+        $response = $client->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';ep=u;', $wire);
+        $this->assertSame('s', $map->key['endpointSource']);
+
+        $map->key['endpointSource'] = 'l';
+        $map->key['productVersion'] = '1.2.3';
+        $client->setGatewayClient(new Phase2EndpointStubGateway('s'));
+        $response = $client->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';ep=u;', $wire);
+        $this->assertSame('l', $map->key['endpointSource']);
+        $client->setGatewayClient(new SigningStubGateway());
+        $response = $client->execute($params, self::createOpenApiRequest(), self::createRuntimeOptions());
+        $wire = self::getResponseHeader($response['headers'], 'user-agent');
+        $this->checkWireContains(';ep=l;', $wire);
+        $this->checkWireContains(';pv=1.2.3;', $wire);
+    }
+
     public function testUserAgentDirectConfigAkEntryDegradesToType()
     {
         self::ensureMockServer();
@@ -641,7 +1173,9 @@ class OpenApiClientTest extends TestCase
         ]);
         $response = $client->callApi($params, $request, $runtime);
         $wire = self::getResponseHeader($response['headers'], 'user-agent');
-        $this->checkWireContains(' acua/0.5.0 (', $wire);
+        $this->checkWireContains(' acua/1.0.0 (', $wire);
+        $this->checkWireContains(';ep=p;', $wire);
+        $this->checkWireContains(';pv=n;', $wire);
         // Released credential packages omit the acquisition path, so cp is the
         // type; the candidate package reports the caller parameter source.
         if (class_exists('AlibabaCloud\\Credentials\\Utils\\CredentialPath')) {
@@ -827,7 +1361,9 @@ class OpenApiClientTest extends TestCase
         $this->assertSame(200, $response['statusCode']);
         $this->assertSame($custom, $gateway->credential);
         $wire = self::getResponseHeader($response['headers'], 'user-agent');
-        $this->checkWireContains('acua/0.5.0', $wire);
+        $this->checkWireContains('acua/1.0.0', $wire);
+        $this->checkWireContains(';ep=p;', $wire);
+        $this->checkWireContains(';pv=n;', $wire);
     }
 
     public function testRealCredentialPackageFeedsOneSnapshotToSigningAndUserAgent()

@@ -665,6 +665,49 @@ class UtilsTest extends TestCase
         $this->assertSame(1, substr_count(UseragentClient::getUserAgentValue($sample, true), 'acua/1.0.0'));
     }
 
+    public function testUserAgentPhase2Metadata()
+    {
+        $legacy = UseragentClient::getUserAgentValue('caller', false, 'n', 'anonymous');
+        $this->assertTrue(strpos($legacy, ' acua/0.5.0 (') !== false);
+        $this->assertFalse(strpos($legacy, ';ep='));
+        $this->assertFalse(strpos($legacy, ';pv='));
+
+        $value = UseragentClient::getUserAgentValue('caller', false, 'n', 'anonymous', null, null, 'l', '1.2.3');
+        $this->assertTrue(strpos($value, ' acua/1.0.0 (') !== false);
+        $this->assertTrue(strpos($value, ';cp=n;') !== false);
+        $this->assertTrue(strpos($value, ';ep=l;') !== false);
+        $this->assertTrue(strpos($value, ';pv=1.2.3;') !== false);
+        $this->assertTrue(strpos($value, ' acuc/0.1 (caller)') !== false);
+
+        $unknown = UseragentClient::getUserAgentValue('', false, 'n', 'anonymous', null, null, 'invalid', 'u');
+        $this->assertTrue(strpos($unknown, ';ep=u;') !== false);
+        $this->assertTrue(strpos($unknown, ';pv=u;') !== false);
+
+        $withoutVersion = UseragentClient::getUserAgentValue('', false, 'n', 'anonymous', null, null, 'p');
+        $this->assertTrue(strpos($withoutVersion, ' acua/1.0.0 (') !== false);
+        $this->assertTrue(strpos($withoutVersion, ';ep=p;') !== false);
+        $this->assertFalse(strpos($withoutVersion, ';pv='));
+
+        $disabled = UseragentClient::getUserAgentValue('caller', true, 'n', 'anonymous', null, null, 'p', 'n');
+        $this->assertSame(Utils::getUserAgent('caller'), $disabled);
+
+        $headers = ['User-Agent' => 'request-caller'];
+        UseragentClient::applyUserAgentForAuthTypeWithSnapshot(
+            $headers, 'configured', false, 'n', 'Anonymous', null, null, 's', '2.3.4'
+        );
+        $this->assertTrue(strpos($headers['user-agent'], ' acua/1.0.0 (') !== false);
+        $this->assertTrue(strpos($headers['user-agent'], ';cp=n;') !== false);
+        $this->assertTrue(strpos($headers['user-agent'], ';ep=s;') !== false);
+        $this->assertTrue(strpos($headers['user-agent'], ';pv=2.3.4;') !== false);
+        $this->assertTrue(strpos($headers['user-agent'], ' acuc/0.1 (request-caller)') !== false);
+
+        $headers = ['User-Agent' => 'request-caller'];
+        UseragentClient::applyUserAgentForAuthTypeWithSnapshot(
+            $headers, 'configured', true, 'n', 'Anonymous', null, null, 's', '2.3.4'
+        );
+        $this->assertSame(Utils::getUserAgent('request-caller'), $headers['user-agent']);
+    }
+
     private static $agentEnvKeys = [
         'AUGMENT_AGENT', 'CLAUDECODE', 'CLAUDE_CODE', 'CURSOR_AGENT', 'CODEX_SHELL',
         'CODEX_SANDBOX', 'ANTIGRAVITY_AGENT', 'AMP_CURRENT_THREAD_ID', 'DSH_SHELL',
@@ -842,26 +885,43 @@ class UtilsTest extends TestCase
 
     /**
      * The d field carries the installed package release without a leading v;
-     * a source checkout without metadata reports the latest real release.
+     * a source checkout without metadata must not claim a specific release.
      */
     public function testCoreVersionComesFromPackageMetadata()
     {
         $fields = $this->invokeUserAgentHelper('officialUserAgentFields');
         $this->assertSame(0, strpos($fields['d'], 'openapi-core@'));
-        $version = substr($fields['d'], strlen('openapi-core@'));
-        $this->assertNotSame('', $version);
-        $this->assertNotSame('v', substr($version, 0, 1));
-        $this->assertFalse(strpos($version, '+no-version-set'));
-        $this->assertSame(1, preg_match('/^[0-9]+(\\.[0-9]+)*$/', $version));
-        $this->assertNotSame('1.0', $version, 'fallback must be a real release version');
-        $this->assertSame('1.0.13', UseragentClient::OPENAPI_CORE_VERSION);
+        $this->assertSame('u', UseragentClient::OPENAPI_CORE_VERSION);
+        $this->assertSame('openapi-core@u', $fields['d']);
     }
 
-    /**
-     * Without InstalledVersions (Composer 1) the version comes from the
-     * installed metadata; without any metadata it is the real release.
-     */
-    public function testCoreVersionUsesInstalledJsonOrRealFallback()
+    public function testComposerReleaseChangesWithoutChangingClient()
+    {
+        if (!method_exists('Composer\\Autoload\\ClassLoader', 'getRegisteredLoaders')) {
+            $this->markTestSkipped('Multiple registered vendor directories require Composer 2');
+        }
+        // A separate loader exercises Composer 2 without modifying the project's vendor tree.
+        foreach (['v1.0.13' => '1.0.13', 'v1.0.91-beta.1' => '1.0.91-beta.1', 'dev-main' => 'u'] as $value => $expected) {
+            $vendor = sys_get_temp_dir() . '/openapi-version-' . uniqid();
+            mkdir($vendor . '/composer', 0777, true);
+            $file = $vendor . '/composer/installed.php';
+            $data = ['versions' => ['alibabacloud/openapi-core' => ['pretty_version' => $value]]];
+            file_put_contents($file, '<?php return ' . var_export($data, true) . ';');
+            $loader = new \Composer\Autoload\ClassLoader($vendor);
+            $loader->register(true);
+            try {
+                $header = UseragentClient::getUserAgentValue('', null);
+                $this->assertSame(1, substr_count($header, 'd=openapi-core@' . $expected . ';'), $header);
+            } finally {
+                $loader->unregister();
+                unlink($file);
+                rmdir($vendor . '/composer');
+                rmdir($vendor);
+            }
+        }
+    }
+
+    public function testCoreVersionUsesInstalledJsonOrUnknown()
     {
         $tmp = sys_get_temp_dir() . '/openapi-core-version-' . uniqid();
         mkdir($tmp . '/vendor/composer', 0777, true);
@@ -870,7 +930,7 @@ class UtilsTest extends TestCase
         try {
             chdir($tmp);
             $fields = $this->invokeUserAgentHelper('officialUserAgentFields');
-            $this->assertSame('openapi-core@1.0.13', $fields['d']);
+            $this->assertSame('openapi-core@u', $fields['d']);
             file_put_contents($tmp . '/vendor/composer/installed.json', json_encode([
                 'packages' => [[
                     'name' => 'alibabacloud/openapi-core',
@@ -880,9 +940,14 @@ class UtilsTest extends TestCase
             ]));
             $fields = $this->invokeUserAgentHelper('officialUserAgentFields');
             $this->assertSame('openapi-core@1.0.99', $fields['d']);
+            $this->checkStringContains('d=openapi-core@1.0.99;', UseragentClient::getUserAgentValue('', null));
+            file_put_contents($tmp . '/vendor/composer/installed.json', json_encode([[
+                'name' => 'alibabacloud/openapi-core', 'version' => 'v1.1.0-rc.1',
+            ]]));
+            $this->checkStringContains('d=openapi-core@1.1.0-rc.1;', UseragentClient::getUserAgentValue('', null));
             unlink($tmp . '/vendor/composer/installed.json');
             $fields = $this->invokeUserAgentHelper('officialUserAgentFields');
-            $this->assertSame('openapi-core@1.0.13', $fields['d']);
+            $this->assertSame('openapi-core@u', $fields['d']);
         } catch (\Exception $e) {
             chdir($cwd);
             throw $e;
@@ -901,6 +966,9 @@ class UtilsTest extends TestCase
     {
         $method = new \ReflectionMethod(UseragentClient::class, 'openApiCoreVersionFromInstalledData');
         $method->setAccessible(true);
+        foreach (['1.0;pv=other', '1.0-dev', '', 'v', 'dev-main', '1.x-dev'] as $invalid) {
+            $this->assertNull($method->invoke(null, [['name' => 'alibabacloud/openapi-core', 'version' => $invalid]]));
+        }
         $package = ['name' => 'alibabacloud/openapi-core', 'version' => 'v1.0.12'];
         $this->assertSame('1.0.12', $method->invoke(null, ['packages' => [$package]]));
         $this->assertSame('1.0.12', $method->invoke(null, [$package]));

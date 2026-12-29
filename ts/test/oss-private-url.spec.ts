@@ -10,6 +10,11 @@ import { Config } from '../src/utils';
 // 与跨包产品 Client 一样，仅通过子类访问 protected 上传辅助方法。
 class ProductClient extends Client {
   resolve(runtime: $dara.RuntimeOptions) { return this.getOSSPrivateUrl(runtime); }
+  markMetadata(endpointSource: string, productVersion: string) {
+    this._attributeMap.key['endpointSource'] = endpointSource;
+    this._attributeMap.key['productVersion'] = productVersion;
+    return this;
+  }
   upload(url: string, runtime = new $dara.RuntimeOptions(), content = Readable.from([Buffer.from([0, 1, 255, 10])])) {
     return this.postOSSObjectWithURL(url, 'test-bucket', {
       host: 'oss-cn-hangzhou.aliyuncs.com', OSSAccessKeyId: 'test-id',
@@ -27,7 +32,7 @@ describe('OSS PrivateLink upload', function () {
   let endpoint: string;
   let status: number;
   let failures: number;
-  let records: Array<{ method: string, target: string, host: string, body?: Buffer, fileMode?: number, directoryMode?: number }>;
+  let records: Array<{ method: string, target: string, host: string, userAgent: string, body?: Buffer, fileMode?: number, directoryMode?: number }>;
   const client = new ProductClient(new Config({}));
   const originalMkdtemp = fs.promises.mkdtemp;
   let tempDirectories: string[];
@@ -52,7 +57,8 @@ describe('OSS PrivateLink upload', function () {
       request.on('data', chunk => chunks.push(Buffer.from(chunk)));
       request.on('end', () => {
         const directory = tempDirectories[tempDirectories.length - 1];
-        records.push({ method: request.method, target: request.url, host: request.headers.host, body: Buffer.concat(chunks),
+        records.push({ method: request.method, target: request.url, host: request.headers.host,
+          userAgent: request.headers['user-agent'], body: Buffer.concat(chunks),
           fileMode: directory ? fs.statSync(directory + '/multipart').mode & 0o777 : undefined,
           directoryMode: directory ? fs.statSync(directory).mode & 0o777 : undefined });
         const responseStatus = failures > 0 ? (failures--, 403) : status;
@@ -100,6 +106,21 @@ describe('OSS PrivateLink upload', function () {
       assert.ok(record.body.includes(Buffer.from('test-policy')));
       assert.ok(record.body.includes(Buffer.from([0, 1, 255, 10])));
     }
+  });
+
+  it('显式实际上传地址标记 p 并保留产品版本、匿名和 multipart', async () => {
+    const product = new ProductClient(new Config({ userAgent: 'product-caller/1' })).markMetadata('l', '2.3.4');
+    await product.upload(endpoint + '/proxy');
+    assert.strictEqual(records.length, 1);
+    const record = records[0];
+    assert.strictEqual(record.host, endpoint.slice(7));
+    assert.ok(record.userAgent.includes(' acua/1.0.0 ('), record.userAgent);
+    assert.ok(record.userAgent.includes(';ep=p;'), record.userAgent);
+    assert.ok(record.userAgent.includes(';pv=2.3.4;'), record.userAgent);
+    assert.ok(record.userAgent.includes(';cp=n;'), record.userAgent);
+    assert.ok(record.userAgent.includes(' acuc/0.1 (product-caller/1)'), record.userAgent);
+    assert.ok(record.body.includes(Buffer.from('name="file"')));
+    assert.ok(record.body.includes(Buffer.from([0, 1, 255, 10])));
   });
 
   it('XML 错误保留 code、message、statusCode 及 OSS 标识', async () => {

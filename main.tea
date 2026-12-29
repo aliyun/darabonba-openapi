@@ -1,6 +1,4 @@
-/**
- * This is for OpenApi SDK
- */
+// This is for OpenApi SDK
 
 import './utils' OpenApiUtil;
 import './internal/useragent' UserAgent;
@@ -18,6 +16,24 @@ type OpenApiRequest = models.OpenApiRequest
   header = "from ..utils_models import Params, Config, GlobalParameters, OpenApiRequest\n",
   exports = ["Params", "Config", "GlobalParameters", "OpenApiRequest"]
 })
+
+@python("def _openapi_direct_common_metadata(cls):
+    from functools import wraps
+    original_init = cls.__init__
+    @wraps(original_init)
+    def init(self, config):
+        original_init(self, config)
+        if self.__class__ is cls:
+            if self._attribute_map is None:
+                self._attribute_map = spi_models.AttributeMap(key={})
+            if self._attribute_map.key is None:
+                self._attribute_map.key = {}
+            self._attribute_map.key.update(productVersion=chr(110))
+            self._attribute_map.key.update(endpointSource=chr(112) if config.endpoint else chr(117))
+    cls.__init__ = init
+    return cls
+@_openapi_direct_common_metadata
+")
 
 type @endpoint = string
 type @regionId = string
@@ -280,7 +296,7 @@ api doRPCRequest(action: string, version: string, protocol: string, method: stri
       __request.query.Signature = OpenApiUtil.getRPCSignature(signedParam, __request.method, accessKeySecret);
     }
   }
-  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel));
+  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel), null, null);
 } returns {
   if ((__response.statusCode >= 400) && (__response.statusCode < 600)) {
     var _res = $Stream.readAsJSON(__response.body);
@@ -488,7 +504,7 @@ api doROARequest(action: string, version: string, protocol: string, method: stri
       __request.headers.authorization = `acs ${accessKeyId}:${OpenApiUtil.getROASignature(stringToSign, accessKeySecret)}`;
     }
   }
-  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel));
+  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel), null, null);
 } returns {
   if (__response.statusCode == 204) {
     return {
@@ -702,7 +718,7 @@ api doROARequestWithForm(action: string, version: string, protocol: string, meth
       __request.headers.authorization = `acs ${accessKeyId}:${OpenApiUtil.getROASignature(stringToSign, accessKeySecret)}`;
     }
   }
-  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel));
+  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel), null, null);
 } returns {
   if (__response.statusCode == 204) {
     return {
@@ -972,7 +988,7 @@ api doRequest(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, r
       __request.query.Format = 'json';
     }
   }
-  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', params.authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel));
+  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', params.authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel), null, null);
 } returns {
   if ((__response.statusCode >= 400) && (__response.statusCode < 600)) {
     var err : map[string]any = {};
@@ -1128,8 +1144,30 @@ api execute(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, run
     ...request.headers,
     ...headers
   };
+  var metadataAttributeMap = new SPI.AttributeMap{};
+  if (!$isNull(@attributeMap)) {
+    metadataAttributeMap = @attributeMap;
+  }
+  var metadataKeys: map[string]string = metadataAttributeMap.key;
+  var endpointSource: string = 'u';
+  var productVersion: string = '';
+  if (!$isNull(metadataKeys)) {
+    productVersion = $string($default(metadataKeys['productVersion'], ''));
+  }
+  if (!$isNull(request.endpointOverride) && request.endpointOverride != '') {
+    endpointSource = 'p';
+  } else if (!$isNull(metadataKeys)) {
+    var configuredSource: string = $string($default(metadataKeys['endpointSource'], ''));
+    if ((configuredSource == 'p') || (configuredSource == 'l') || (configuredSource == 's') || (configuredSource == 'u')) {
+      endpointSource = configuredSource;
+    }
+  }
+  if ((endpointSource == 'u') && (($isNull(@endpoint)) || (@endpoint == '')) && (((!$isNull(@productId)) && (@productId != '')) || ((!$isNull(@endpointRule)) && (@endpointRule != '')))) {
+    endpointSource = 'l';
+  }
   var uaCredential : Credential = UserAgent.credentialSnapshot(@credential, params.authType);
-  UserAgent.applyUserAgentForAuthTypeWithSnapshot(mergedHeaders, @userAgent, @disableSdkUserAgentInsights, 'a', params.authType, UserAgent.credentialSnapshotType(uaCredential), UserAgent.credentialModelPath(uaCredential));
+  UserAgent.applyUserAgentForAuthTypeWithSnapshot(mergedHeaders, @userAgent, @disableSdkUserAgentInsights, 'a', params.authType, UserAgent.credentialSnapshotType(uaCredential), UserAgent.credentialModelPath(uaCredential), endpointSource, productVersion);
+  var sdkUserAgentSnapshot = mergedHeaders['user-agent'];
   var requestContext = new SPI.InterceptorContext.request{
     headers = mergedHeaders,
     query = {
@@ -1155,9 +1193,10 @@ api execute(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, run
     signatureAlgorithm = @signatureAlgorithm,
     userAgent = mergedHeaders['user-agent']
   };
+  var requestEndpoint = $string($default(request.endpointOverride, @endpoint));
   var configurationContext = new SPI.InterceptorContext.configuration{
     regionId = @regionId,
-    endpoint = $string($default(request.endpointOverride, @endpoint)),
+    endpoint = requestEndpoint,
     endpointRule = @endpointRule,
     endpointMap = @endpointMap,
     endpointType = @endpointType,
@@ -1168,31 +1207,80 @@ api execute(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, run
     request = requestContext,
     configuration = configurationContext
   };
-  var attributeMap = new SPI.AttributeMap{};
-  if (!$isNull(@attributeMap)) {
-    attributeMap = @attributeMap;
+  var sharedAttributeMap = @attributeMap;
+  if ($isNull(sharedAttributeMap)) {
+    sharedAttributeMap = new SPI.AttributeMap{};
+    @attributeMap = sharedAttributeMap;
   }
+  var originalAttributeMap = UserAgent.copyAttributeMap(sharedAttributeMap);
+  var attributeMap = UserAgent.copyAttributeMap(originalAttributeMap);
+  if ($isNull(attributeMap.key)) {
+    attributeMap.key = {};
+  }
+  attributeMap.key['endpointSource'] = '';
   if (!$isNull(@endpointSuffix) && @endpointSuffix != '') {
-    var keys: map[string]string = {
-      endpointSuffix = @endpointSuffix
-    };
-    if (!$isNull(attributeMap.key)) {
-      keys = {
-        ...attributeMap.key,
-        endpointSuffix = @endpointSuffix
-      };
-    }
-    attributeMap = new SPI.AttributeMap{
-      key = keys,
-      attributes = attributeMap.attributes
-    };
+    attributeMap.key['endpointSuffix'] = @endpointSuffix;
   }
 
   // 1. spi.modifyConfiguration(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-  @spi.modifyConfiguration(interceptorContext, attributeMap);
+  try {
+    @spi.modifyConfiguration(interceptorContext, attributeMap);
+  } finally {
+    UserAgent.mergeAttributeMap(sharedAttributeMap, originalAttributeMap, attributeMap);
+    originalAttributeMap = UserAgent.copyAttributeMap(attributeMap);
+  }
+
+  var hasSpiSource: boolean = !$isNull(attributeMap.key) && !$isNull(attributeMap.key['endpointSource']) && attributeMap.key['endpointSource'] != '';
+  var spiSource: string = '';
+  if (hasSpiSource) {
+    spiSource = $string(attributeMap.key['endpointSource']);
+  }
+  if (interceptorContext.configuration.endpoint != requestEndpoint) {
+    if ((spiSource == 'p') || (spiSource == 'l') || (spiSource == 's') || (spiSource == 'u')) {
+      endpointSource = spiSource;
+    } else if (endpointSource != 'l') {
+      endpointSource = 'u';
+    }
+  } else if (hasSpiSource && ($isNull(request.endpointOverride) || request.endpointOverride == '')) {
+    if ((spiSource == 'p') || (spiSource == 'l') || (spiSource == 's') || (spiSource == 'u')) {
+      endpointSource = spiSource;
+    } else {
+      endpointSource = 'u';
+    }
+  }
+  if ($isNull(interceptorContext.request.headers)) {
+    interceptorContext.request.headers = {};
+  }
+  var sdkUserAgentOwned = false;
+  if ($isNull(interceptorContext.request.headers['user-agent'])) {
+    UserAgent.applyUserAgentForAuthTypeWithSnapshot(interceptorContext.request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', params.authType, UserAgent.credentialSnapshotType(uaCredential), UserAgent.credentialModelPath(uaCredential), endpointSource, productVersion);
+    sdkUserAgentOwned = @disableSdkUserAgentInsights != true;
+  } else if (@disableSdkUserAgentInsights != true && interceptorContext.request.headers['user-agent'] == sdkUserAgentSnapshot) {
+    UserAgent.applyUserAgentEndpointSource(interceptorContext.request.headers, endpointSource);
+    sdkUserAgentOwned = true;
+  }
+  if ($isNull(interceptorContext.request.userAgent) || interceptorContext.request.userAgent == sdkUserAgentSnapshot) {
+    interceptorContext.request.userAgent = interceptorContext.request.headers['user-agent'];
+  }
+  var configuredUserAgent = interceptorContext.request.headers['user-agent'];
+  var configuredEndpoint = interceptorContext.configuration.endpoint;
 
   // 2. spi.modifyRequest(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-  @spi.modifyRequest(interceptorContext, attributeMap);
+  try {
+    @spi.modifyRequest(interceptorContext, attributeMap);
+  } finally {
+    UserAgent.mergeAttributeMap(sharedAttributeMap, originalAttributeMap, attributeMap);
+    originalAttributeMap = UserAgent.copyAttributeMap(attributeMap);
+  }
+
+  var finalHost: string = interceptorContext.request.headers['host'];
+  var configuredAuthority: string = $string($default(configuredEndpoint, ''));
+  if (sdkUserAgentOwned && (!$isNull(finalHost)) && (interceptorContext.request.headers['user-agent'] == configuredUserAgent) && (finalHost.toLower() != configuredAuthority.toLower())) {
+    UserAgent.applyUserAgentEndpointSource(interceptorContext.request.headers, 'u');
+    if (interceptorContext.request.userAgent == configuredUserAgent) {
+      interceptorContext.request.userAgent = interceptorContext.request.headers['user-agent'];
+    }
+  }
 
   __request.protocol = interceptorContext.request.protocol;
   __request.method = interceptorContext.request.method;
@@ -1210,7 +1298,11 @@ api execute(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, run
   interceptorContext.response = responseContext;
 
   // 3. spi.modifyResponse(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-  @spi.modifyResponse(interceptorContext, attributeMap);
+  try {
+    @spi.modifyResponse(interceptorContext, attributeMap);
+  } finally {
+    UserAgent.mergeAttributeMap(sharedAttributeMap, originalAttributeMap, attributeMap);
+  }
 
   var resp = {
     headers = interceptorContext.response.headers,
@@ -1351,7 +1443,7 @@ api callSSEApi(params: OpenApiUtil.Params, request: OpenApiUtil.OpenApiRequest, 
       __request.headers.Authorization = OpenApiUtil.getAuthorization(__request, signatureAlgorithm, hashedRequestPayload.toHex(), accessKeyId, accessKeySecret);
     }
   }
-  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', params.authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel));
+  UserAgent.applyUserAgentForAuthTypeWithSnapshot(__request.headers, @userAgent, @disableSdkUserAgentInsights, 'a', params.authType, UserAgent.credentialSnapshotType(uaCredentialModel), UserAgent.credentialModelPath(uaCredentialModel), null, null);
 } returns {
   if ((__response.statusCode >= 400) && (__response.statusCode < 600)) {
     var err : map[string]any = {};

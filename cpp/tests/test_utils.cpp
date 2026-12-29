@@ -51,12 +51,46 @@ class UserAgentTestAccess : public Utils {
 public:
   using Utils::applyUserAgent;
   using Utils::applyUserAgentCredentialPath;
+  using Utils::applyUserAgentEndpointSource;
+  using Utils::applyUserAgentForAuthTypeWithSnapshot;
+  using Utils::applyUserAgentForAuthTypeWithSnapshotAndMetadata;
+  using Utils::applyUserAgentWithMetadata;
   using Utils::credentialPath;
   using Utils::credentialPathWithSnapshot;
   using Utils::credentialTypeForAuthType;
   using Utils::formatUserAgentFields;
   using Utils::getUserAgentValue;
+  using Utils::getUserAgentValueWithMetadata;
   using Utils::officialUserAgentFields;
+
+  static pair<string, string> clientMetadata(const Client &client) {
+    return client.userAgentMetadata();
+  }
+
+  static pair<string, string> localRuleMetadata(Client &client) {
+    client._endpoint = "";
+    client._endpointRule = "central";
+    client._attributeMap.setKey({{"endpointSource", "u"}});
+    return client.userAgentMetadata();
+  }
+
+  static pair<string, string> productIdMetadata(Client &client) {
+    client._endpoint = "";
+    client._endpointRule = "";
+    client._endpointMap.clear();
+    client._productId = "test";
+    client._attributeMap.setKey({{"endpointSource", "u"}});
+    return client.userAgentMetadata();
+  }
+
+  static void setProductId(Client &client, const string &productId) {
+    client._productId = productId;
+  }
+
+  static void applyClientSource(AlibabaCloud::Gateway::Models::InterceptorContextRequest &request,
+      const string &expected, const string &source) {
+    Client::applyUserAgentEndpointSource(request, expected, source);
+  }
 };
 
 } // namespace Utils
@@ -82,12 +116,12 @@ struct DownloadResponseModel {
 TEST(UserAgentValueTest, OfficialFieldsCarryRealVersionAndEscapeCaller) {
   const string block = " acua/0.5.0 (" + UserAgentTestAccess::formatUserAgentFields(UserAgentTestAccess::officialUserAgentFields()) + ")";
   const map<string, string> fields = UserAgentTestAccess::officialUserAgentFields();
-  EXPECT_EQ("openapi-core@1.0.1", fields.at("d"));
+  EXPECT_EQ("openapi-core@" EXPECTED_CORE_VERSION, fields.at("d"));
   EXPECT_EQ(string::npos, fields.at("d").find("@v"));
   EXPECT_EQ(0u, fields.at("l").find("C++/"));
   EXPECT_NE(string::npos, fields.at("l").find_first_of("0123456789"));
   EXPECT_NE(string("C++"), fields.at("l"));
-  EXPECT_NE(string::npos, UserAgentTestAccess::getUserAgentValue("", false).find("d=openapi-core@1.0.1"));
+  EXPECT_NE(string::npos, UserAgentTestAccess::getUserAgentValue("", false).find("d=openapi-core@" EXPECTED_CORE_VERSION));
   EXPECT_EQ(Utils::getUserAgent("") + block, UserAgentTestAccess::getUserAgentValue("", false));
   EXPECT_EQ(Utils::getUserAgent(""), UserAgentTestAccess::getUserAgentValue("", true));
   // Caller content is escaped in acuc: only % ( ) and backslash are encoded.
@@ -115,6 +149,48 @@ TEST(UserAgentValueTest, OfficialFieldsCarryRealVersionAndEscapeCaller) {
   EXPECT_EQ(Utils::getUserAgent(sample), UserAgentTestAccess::getUserAgentValue(sample, true));
   const string disabled = UserAgentTestAccess::getUserAgentValue(sample, true);
   EXPECT_TRUE(disabled.rfind(sample) == disabled.size() - sample.size());
+}
+
+TEST(UserAgentValueTest, EndpointSourceUpdateKeepsOtherFieldsAndRecognizesLocalRules) {
+  map<string, string> headers = {
+    {"User-Agent", "caller acua/1.0.0 (ep=p;pv=1.2.3)"},
+    {"x-unrelated", "unchanged"}
+  };
+  UserAgentTestAccess::applyUserAgentEndpointSource(headers, "l");
+  EXPECT_EQ("caller acua/1.0.0 (ep=l;pv=1.2.3)", headers["User-Agent"]);
+  EXPECT_EQ("unchanged", headers["x-unrelated"]);
+  UserAgentTestAccess::applyUserAgentEndpointSource(headers, "invalid");
+  EXPECT_EQ("caller acua/1.0.0 (ep=l;pv=1.2.3)", headers["User-Agent"]);
+
+  AlibabaCloud::OpenApi::Utils::Models::Config config;
+  config.setEndpoint("configured.invalid");
+  AlibabaCloud::OpenApi::Client client(config);
+  EXPECT_EQ("l", UserAgentTestAccess::localRuleMetadata(client).first);
+  EXPECT_EQ("l", UserAgentTestAccess::productIdMetadata(client).first);
+
+  AlibabaCloud::Gateway::Models::InterceptorContextRequest request(json({}));
+  UserAgentTestAccess::applyClientSource(request, "", "u");
+  request.setHeaders({{"user-agent", "actual"}});
+  UserAgentTestAccess::applyClientSource(request, "expected", "u");
+}
+
+TEST(UserAgentValueTest, Phase2MetadataUsesNewBlockWithoutInventingFeatures) {
+  const string value = UserAgentTestAccess::getUserAgentValueWithMetadata(
+      "caller", false, "n", "anonymous", "", "l", "1.2.3");
+  EXPECT_NE(string::npos, value.find(" acua/1.0.0 (")) << value;
+  EXPECT_EQ(string::npos, value.find(" acua/0.5.0 (")) << value;
+  EXPECT_NE(string::npos, value.find(";ep=l;")) << value;
+  EXPECT_NE(string::npos, value.find(";pv=1.2.3;")) << value;
+  EXPECT_EQ(string::npos, value.find("f=")) << value;
+  EXPECT_NE(string::npos, value.find(" acuc/0.1 (caller)")) << value;
+
+  const string unversioned = UserAgentTestAccess::getUserAgentValueWithMetadata(
+      "", false, "n", "anonymous", "", "", "");
+  EXPECT_NE(string::npos, unversioned.find(";ep=u;")) << unversioned;
+  EXPECT_EQ(string::npos, unversioned.find("pv=")) << unversioned;
+  EXPECT_EQ(Utils::getUserAgent("caller"), UserAgentTestAccess::getUserAgentValueWithMetadata(
+      "caller", true, "n", "anonymous", "", "p", "n"));
+  EXPECT_EQ("ep=u", UserAgentTestAccess::formatUserAgentFields({{"ep", "p\n"}}));
 }
 
 TEST(UserAgentValueTest, OfficialFieldFormatting) {
@@ -274,12 +350,36 @@ TEST(UserAgentValueTest, ApplyUserAgentCredentialPathUsesSigningSnapshot) {
   const string degraded = UserAgentTestAccess::applyUserAgentCredentialPath(base, "sts", "");
   EXPECT_NE(string::npos, degraded.find(";cp=u,t;"));
 
+  const string phase2 = UserAgentTestAccess::getUserAgentValueWithMetadata(
+      "caller", false, "n", "sts", "", "p", "1.2.3");
+  const string phase2Rewritten = UserAgentTestAccess::applyUserAgentCredentialPath(phase2, "sts", "e,a,r,t");
+  EXPECT_NE(string::npos, phase2Rewritten.find(" acua/1.0.0 (")) << phase2Rewritten;
+  EXPECT_NE(string::npos, phase2Rewritten.find(";cp=e,a,r,t;")) << phase2Rewritten;
+  EXPECT_NE(string::npos, phase2Rewritten.find(";ep=p;")) << phase2Rewritten;
+  EXPECT_NE(string::npos, phase2Rewritten.find(";pv=1.2.3;")) << phase2Rewritten;
+
   // No acua block (insights disabled or legacy value) is returned unchanged.
   EXPECT_EQ("legacy-agent", UserAgentTestAccess::applyUserAgentCredentialPath("legacy-agent", "sts", "e,a,r,t"));
 
   // Anonymous never reports a configured path.
   const string anon = UserAgentTestAccess::getUserAgentValue("", false, "n", "anonymous", "");
   EXPECT_NE(string::npos, UserAgentTestAccess::applyUserAgentCredentialPath(anon, "anonymous", "e,a,r,t").find(";cp=n;"));
+}
+
+TEST(UserAgentValueTest, SnapshotCompatibilityWrapperPreservesLegacyEntrySemantics) {
+  map<string, string> anonymous = {{"Authorization", "Bearer caller-token"}};
+  UserAgentTestAccess::applyUserAgentForAuthTypeWithSnapshot(
+      anonymous, "caller", false, "n", "Anonymous", "sts", "e,a,r,t");
+  EXPECT_EQ(UserAgentTestAccess::getUserAgentValue("caller", false, "n", "bearer"),
+            anonymous["user-agent"]);
+  EXPECT_NE(string::npos, anonymous["user-agent"].find(" acua/0.5.0 ("));
+  EXPECT_NE(string::npos, anonymous["user-agent"].find(";cp=u,b;"));
+  EXPECT_EQ(string::npos, anonymous["user-agent"].find("cp=e,a,r,t"));
+
+  map<string, string> disabled;
+  UserAgentTestAccess::applyUserAgentForAuthTypeWithSnapshot(
+      disabled, "caller", true, "n", "AK", "sts", "e,a,r,t");
+  EXPECT_EQ(Utils::getUserAgent("caller"), disabled["user-agent"]);
 }
 
 namespace {
@@ -1410,6 +1510,7 @@ class CapturingCustomSPI : public AlibabaCloud::Gateway::SPI {
     context.setRequest(request);
     capturedUserAgent = request.getUserAgent();
     capturedHeader = headers.at("user-agent");
+    capturedConfigurationHeader = headers.count("x-spi-configuration") ? headers.at("x-spi-configuration") : "";
     sawCredential = request.hasCredential() && request.getCredential() != nullptr;
     if (sawCredential) {
       firstModel = request.getCredential()->getCredential();
@@ -1424,17 +1525,349 @@ class CapturingCustomSPI : public AlibabaCloud::Gateway::SPI {
   bool sawCredential = false;
   string capturedUserAgent;
   string capturedHeader;
+  string capturedConfigurationHeader;
   AlibabaCloud::Credentials::Models::CredentialModel firstModel;
   AlibabaCloud::Credentials::Models::CredentialModel secondModel;
 };
 
+class PropertyOnlySPI : public CapturingCustomSPI {
+ public:
+  void modifyConfiguration(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                           AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    (void)attributes;
+    auto request = context.getRequest();
+    request.setHeaders({});
+    request.setUserAgent("gateway-property");
+    context.setRequest(request);
+  }
+
+  void modifyRequest(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                     AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    auto request = context.getRequest();
+    auto headers = request.getHeaders();
+    headers["user-agent"] = request.getUserAgent();
+    request.setHeaders(headers);
+    context.setRequest(request);
+    CapturingCustomSPI::modifyRequest(context, attributes);
+  }
+};
+
+class UnmarkedProductClient : public AlibabaCloud::OpenApi::Client {
+ public:
+  explicit UnmarkedProductClient(Models::Config &config) : Client(config) {
+    _endpointRule = "central";
+    checkConfig(config);
+  }
+};
+
+class PublishedProtectedFieldsClient : public AlibabaCloud::OpenApi::Client {
+ public:
+  explicit PublishedProtectedFieldsClient(Models::Config &config) : Client(config) {}
+  bool canReadPublishedFields() {
+    (void)this->_attributeMap;
+    (void)this->_retryOptions;
+    (void)this->_tlsMinVersion;
+    (void)this->_ipv4Only;
+    (void)this->_maxIdleConns;
+    (void)this->_ossPrivateUrl;
+    return true;
+  }
+};
+
+class Phase2ProductClient : public AlibabaCloud::OpenApi::Client {
+ public:
+  Phase2ProductClient(Models::Config &config, const string &resolvedEndpoint = "") : Client(config) {
+    _endpointRule = "central";
+    if (!resolvedEndpoint.empty()) {
+      _endpoint = resolvedEndpoint;
+    }
+    checkConfig(config);
+    auto keys = _attributeMap.getKey();
+    keys["productVersion"] = "1.2.3";
+    keys["endpointSource"] = config.hasEndpoint() && !config.getEndpoint().empty() ? "p" : (_endpoint.empty() ? "u" : "l");
+    _attributeMap.setKey(keys);
+  }
+  void setEndpointSourceForTest(const string &source) {
+    auto keys = _attributeMap.getKey();
+    keys["endpointSource"] = source;
+    _attributeMap.setKey(keys);
+  }
+  string endpointSourceForTest() {
+    return _attributeMap.getKey().at("endpointSource");
+  }
+  void setMetadataKeys(const map<string, string> &values) {
+    _attributeMap.setKey(values);
+  }
+  string metadataValueForTest(const string &name) {
+    const auto values = _attributeMap.getKey();
+    return values.count(name) ? values.at(name) : "";
+  }
+  void setMetadataAttributes(const Darabonba::Json &attributes) {
+    _attributeMap.setAttributes(attributes);
+  }
+  string metadataAttributeForTest(const string &name) {
+    return _attributeMap.attributes().value(name, "");
+  }
+};
+
+class EndpointChangingSPI : public CapturingCustomSPI {
+ public:
+  explicit EndpointChangingSPI(string endpointSource = "") : endpointSource_(std::move(endpointSource)) {}
+
+  void modifyConfiguration(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                           AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    auto config = context.getConfiguration();
+    const string endpoint = config.getEndpoint();
+    const size_t port = endpoint.find(':');
+    config.setEndpoint("localhost" + (port == string::npos ? "" : endpoint.substr(port)));
+    context.setInterceptorContextConfiguration(config);
+    auto request = context.getRequest();
+    auto headers = request.getHeaders();
+    headers["x-spi-configuration"] = "kept";
+    request.setHeaders(headers);
+    context.setRequest(request);
+    if (!endpointSource_.empty()) {
+      auto keys = attributes.getKey();
+      keys["endpointSource"] = endpointSource_;
+      attributes.setKey(keys);
+    }
+  }
+
+ private:
+  string endpointSource_;
+};
+
+class EndpointSourceOnlySPI : public CapturingCustomSPI {
+ public:
+  explicit EndpointSourceOnlySPI(string endpointSource) : endpointSource_(std::move(endpointSource)) {}
+
+  void modifyConfiguration(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                           AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    (void)context;
+    auto keys = attributes.getKey();
+    keys["endpointSource"] = endpointSource_;
+    attributes.setKey(keys);
+  }
+
+ private:
+  string endpointSource_;
+};
+
+class LocalProductEndpointSPI : public CapturingCustomSPI {
+ public:
+  explicit LocalProductEndpointSPI(string endpoint) : endpoint_(std::move(endpoint)) {}
+
+  void modifyConfiguration(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                           AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    (void)attributes;
+    auto configuration = context.getConfiguration();
+    configuration.setEndpoint(endpoint_);
+    context.setInterceptorContextConfiguration(configuration);
+  }
+
+ private:
+  string endpoint_;
+};
+
+class ConfigurationHostSPI : public CapturingCustomSPI {
+ public:
+  explicit ConfigurationHostSPI(string host) : host_(std::move(host)) {}
+
+  void modifyConfiguration(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                           AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    auto request = context.getRequest();
+    auto headers = request.getHeaders();
+    headers["host"] = host_;
+    request.setHeaders(headers);
+    context.setRequest(request);
+    auto keys = attributes.getKey();
+    keys["endpointSource"] = "s";
+    attributes.setKey(keys);
+  }
+
+  void modifyRequest(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                     AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    (void)attributes;
+    auto request = context.getRequest();
+    auto headers = request.getHeaders();
+    headers["user-agent"] = request.getUserAgent();
+    request.setHeaders(headers);
+    context.setRequest(request);
+  }
+
+ private:
+  string host_;
+};
+
+class FinalAuthorityRegressionSPI : public CapturingCustomSPI {
+ public:
+  FinalAuthorityRegressionSPI(string host, string endpoint = "", bool setEndpoint = false,
+      string endpointSource = "", string configurationUserAgent = "",
+      string mixedCaseUserAgent = "", bool dualHost = false)
+      : host_(std::move(host)), endpoint_(std::move(endpoint)), setEndpoint_(setEndpoint),
+        endpointSource_(std::move(endpointSource)), configurationUserAgent_(std::move(configurationUserAgent)),
+        mixedCaseUserAgent_(std::move(mixedCaseUserAgent)), dualHost_(dualHost) {}
+
+  void modifyConfiguration(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                           AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    if (setEndpoint_) {
+      auto configuration = context.getConfiguration();
+      configuration.setEndpoint(endpoint_);
+      context.setInterceptorContextConfiguration(configuration);
+    }
+    if (!endpointSource_.empty()) {
+      auto keys = attributes.getKey();
+      keys["endpointSource"] = endpointSource_;
+      attributes.setKey(keys);
+    }
+    if (!configurationUserAgent_.empty()) {
+      auto request = context.getRequest();
+      request.setHeaders({{"user-agent", configurationUserAgent_}});
+      request.setUserAgent(configurationUserAgent_);
+      context.setRequest(request);
+    }
+  }
+
+  void modifyRequest(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                     AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    (void)attributes;
+    auto request = context.getRequest();
+    auto headers = request.getHeaders();
+    headers["host"] = host_;
+    if (dualHost_) {
+      headers["Host"] = context.getConfiguration().getEndpoint();
+    }
+    if (!mixedCaseUserAgent_.empty()) {
+      headers["User-Agent"] = request.getUserAgent();
+      headers["user-agent"] = mixedCaseUserAgent_;
+    } else if (configurationUserAgent_.empty()) {
+      headers["user-agent"] = request.getUserAgent();
+    }
+    request.setHeaders(headers);
+    context.setRequest(request);
+  }
+
+  void modifyResponse(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                      AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    (void)attributes;
+    const auto headers = context.getRequest().getHeaders();
+    responseGatewayUserAgent = headers.count("user-agent") ? headers.at("user-agent") : "";
+  }
+
+  string responseGatewayUserAgent;
+
+ private:
+  string host_;
+  string endpoint_;
+  bool setEndpoint_;
+  string endpointSource_;
+  string configurationUserAgent_;
+  string mixedCaseUserAgent_;
+  bool dualHost_;
+};
+
+class StateWritingSPI : public CapturingCustomSPI {
+ public:
+  void modifyConfiguration(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                           AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    (void)context;
+    const auto keys = attributes.getKey();
+    seen.push_back(keys.count("x-state") ? keys.at("x-state") : "");
+    const auto values = attributes.attributes();
+    seenAttributes.push_back(values.value("x-state-attr", ""));
+  }
+  void modifyResponse(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                      AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    (void)context;
+    auto keys = attributes.getKey();
+    keys["x-state"] = "persisted";
+    keys["endpointSource"] = "s";
+    keys.erase("x-delete");
+    attributes.setKey(keys);
+    auto values = attributes.attributes();
+    values["x-state-attr"] = "persisted";
+    values.erase("x-delete-attr");
+    attributes.setAttributes(values);
+  }
+  vector<string> seen;
+  vector<string> seenAttributes;
+};
+
+#ifndef _WIN32
+class ConcurrentStateSPI : public CapturingCustomSPI {
+ public:
+  void modifyConfiguration(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                           AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    (void)attributes;
+    const auto headers = context.getRequest().getHeaders();
+    if (headers.at("x-merge-case") != "a") {
+      return;
+    }
+    std::unique_lock<std::mutex> lock(mutex_);
+    aStarted_ = true;
+    started_.notify_one();
+    release_.wait(lock, [this] { return releaseA_; });
+  }
+
+  void modifyResponse(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                      AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    const auto headers = context.getRequest().getHeaders();
+    if (headers.at("x-merge-case") != "b") {
+      return;
+    }
+    auto keys = attributes.getKey();
+    keys["x"] = "new";
+    attributes.setKey(keys);
+    auto values = attributes.attributes();
+    values["x"] = "new";
+    attributes.setAttributes(values);
+  }
+
+  void waitForA() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    started_.wait(lock, [this] { return aStarted_; });
+  }
+
+  void releaseA() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    releaseA_ = true;
+    release_.notify_one();
+  }
+
+ private:
+  std::mutex mutex_;
+  std::condition_variable started_;
+  std::condition_variable release_;
+  bool aStarted_ = false;
+  bool releaseA_ = false;
+};
+
+class ConcurrentReadSPI : public AlibabaCloud::Gateway::POP {
+ public:
+  void modifyConfiguration(AlibabaCloud::Gateway::Models::InterceptorContext &context,
+                           AlibabaCloud::Gateway::Models::AttributeMap &attributes) override {
+    auto keys = attributes.getKey();
+    keys["x-state"] = context.getRequest().getHeaders().at("x-merge-case");
+    attributes.setKey(keys);
+    throw std::runtime_error("stop before transport");
+  }
+};
+#endif
+
 } // namespace
+
+TEST(UserAgentCompatibilityTest, PublishedProtectedFieldsRemainInherited) {
+  Models::Config config;
+  config.setEndpoint("localhost");
+  PublishedProtectedFieldsClient client(config);
+  EXPECT_TRUE(client.canReadPublishedFields());
+}
 
 // Every request path must send the composed SDK User-Agent value.
 TEST(UserAgentTransportTest, RequestPathsSendInsightsHeader) {
   LocalHttpServer server;
   const string caller = "AlibabaCloud/1.0 CppDemo";
-  const string expect = UserAgentTestAccess::getUserAgentValue(caller, false, "n", "anonymous");
+  const string expect = UserAgentTestAccess::getUserAgentValueWithMetadata(caller, false, "n", "anonymous", "", "p", "n");
   Models::Config config = receiverConfig(server, caller, false);
   AlibabaCloud::OpenApi::Client client(config);
   Models::OpenApiRequest request;
@@ -1450,7 +1883,7 @@ TEST(UserAgentTransportTest, RequestPathsSendInsightsHeader) {
   EXPECT_EQ(expect, server.nextUserAgent());
 
   client.doRequest(requestParams(false), request, runtime);
-  EXPECT_EQ(UserAgentTestAccess::getUserAgentValue(caller, false, "n", "anonymous"), server.nextUserAgent());
+  EXPECT_EQ(expect, server.nextUserAgent());
 
   class CheckingGateway : public AlibabaCloud::Gateway::POP {
   public:
@@ -1468,7 +1901,325 @@ TEST(UserAgentTransportTest, RequestPathsSendInsightsHeader) {
   const string requestCaller = "caller acua/0.5.0 (cp=c,a)";
   request.setHeaders({{"User-Agent", requestCaller}});
   client.execute(requestParams(true), request, runtime);
-  EXPECT_EQ(UserAgentTestAccess::getUserAgentValue(requestCaller, false, "n", "anonymous"), server.nextUserAgent());
+  EXPECT_EQ(UserAgentTestAccess::getUserAgentValueWithMetadata(requestCaller, false, "n", "anonymous", "", "p", "n"), server.nextUserAgent());
+}
+
+TEST(UserAgentTransportTest, PropertyOnlyGatewayUserAgentIsPreserved) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "caller", false);
+  Phase2ProductClient client(config);
+  auto spi = make_shared<PropertyOnlySPI>();
+  client.setGatewayClient(spi);
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+  client.execute(requestParams(true), request, runtime);
+  EXPECT_EQ("gateway-property", spi->capturedUserAgent);
+  EXPECT_EQ("gateway-property", spi->capturedHeader);
+  EXPECT_EQ("gateway-property", server.nextUserAgent());
+}
+
+TEST(UserAgentTransportTest, DirectCommonMetadataDistinguishesExplicitAndUnknownEndpoints) {
+  Models::Config unknown;
+  unknown.setProtocol("http");
+  AlibabaCloud::OpenApi::Client unknownClient(unknown);
+  EXPECT_EQ(make_pair(string("u"), string("n")), UserAgentTestAccess::clientMetadata(unknownClient));
+
+  Models::Config explicitConfig;
+  explicitConfig.setEndpoint("example.com");
+  AlibabaCloud::OpenApi::Client explicitClient(explicitConfig);
+  EXPECT_EQ(make_pair(string("p"), string("n")), UserAgentTestAccess::clientMetadata(explicitClient));
+}
+
+TEST(UserAgentTransportTest, SpiStatePersistsWithoutSharingEndpointProvenance) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "caller", false);
+  Phase2ProductClient client(config);
+  client.setMetadataKeys({
+    {"endpointSource", "l"}, {"productVersion", "1.2.3"},
+    {"x-delete", "before"}
+  });
+  client.setMetadataAttributes({{"x-delete-attr", "before"}});
+  auto spi = make_shared<StateWritingSPI>();
+  client.setGatewayClient(spi);
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+  client.execute(requestParams(true), request, runtime);
+  client.execute(requestParams(true), request, runtime);
+  EXPECT_EQ(vector<string>({"", "persisted"}), spi->seen);
+  const auto keys = client.endpointSourceForTest();
+  EXPECT_EQ("l", keys);
+  EXPECT_EQ("persisted", client.metadataValueForTest("x-state"));
+  EXPECT_EQ("", client.metadataValueForTest("x-delete"));
+  EXPECT_EQ(vector<string>({"", "persisted"}), spi->seenAttributes);
+  EXPECT_EQ("persisted", client.metadataAttributeForTest("x-state-attr"));
+  EXPECT_EQ("", client.metadataAttributeForTest("x-delete-attr"));
+}
+
+#ifndef _WIN32
+TEST(UserAgentTransportTest, ConcurrentMergeDoesNotRestoreUntouchedValues) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "caller", false);
+  Phase2ProductClient client(config);
+  client.setMetadataKeys({{"endpointSource", "l"}, {"x", "old"}});
+  client.setMetadataAttributes({{"x", "old"}});
+  auto spi = make_shared<ConcurrentStateSPI>();
+  client.setGatewayClient(spi);
+  Models::OpenApiRequest requestA;
+  requestA.setHeaders({{"x-merge-case", "a"}});
+  Models::OpenApiRequest requestB;
+  requestB.setHeaders({{"x-merge-case", "b"}});
+  Darabonba::RuntimeOptions runtime;
+  std::thread pendingA([&] { client.execute(requestParams(true), requestA, runtime); });
+  spi->waitForA();
+  client.execute(requestParams(true), requestB, runtime);
+  spi->releaseA();
+  pendingA.join();
+  EXPECT_EQ("new", client.metadataValueForTest("x"));
+  EXPECT_EQ("new", client.metadataAttributeForTest("x"));
+  EXPECT_EQ("l", client.endpointSourceForTest());
+}
+#endif
+
+#ifndef _WIN32
+TEST(UserAgentTransportTest, ConcurrentMetadataReadsAndMergesAreSynchronized) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "caller", false);
+  Phase2ProductClient client(config);
+  client.setGatewayClient(make_shared<ConcurrentReadSPI>());
+  Darabonba::RuntimeOptions runtime;
+  std::atomic<bool> failed{false};
+  vector<std::thread> workers;
+  for (int worker = 0; worker < 8; ++worker) {
+    workers.emplace_back([&, worker] {
+      for (int index = 0; index < 20; ++index) {
+        try {
+          Models::OpenApiRequest request;
+          request.setHeaders({{"x-merge-case", string(1, 'a' + worker)}});
+          client.execute(requestParams(true), request, runtime);
+        } catch (const std::runtime_error &error) {
+          if (string(error.what()) != "stop before transport") {
+            failed.store(true);
+          }
+        } catch (...) {
+          failed.store(true);
+        }
+      }
+    });
+  }
+  for (auto &worker : workers) {
+    worker.join();
+  }
+  EXPECT_FALSE(failed.load());
+}
+#endif
+
+TEST(UserAgentTransportTest, DisabledInsightsPreserveCallerOfficialSegment) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "caller acua/1.0.0 (ep=p;pv=custom)", true);
+  config.setEndpoint("original.invalid");
+  AlibabaCloud::OpenApi::Client client(config);
+  client.setGatewayClient(make_shared<FinalAuthorityRegressionSPI>(server.endpoint(), server.endpoint(), true));
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+  client.execute(requestParams(true), request, runtime);
+  const string agent = server.nextUserAgent();
+  EXPECT_NE(string::npos, agent.find("acua/1.0.0 (ep=p;pv=custom)")) << agent;
+  EXPECT_EQ(string::npos, agent.find("acua/1.0.0 (ep=u;pv=custom)")) << agent;
+}
+
+TEST(UserAgentTransportTest, GeneratedAndLegacyProductsReportPhase2Metadata) {
+  LocalHttpServer server;
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+
+  Models::Config explicitConfig = receiverConfig(server, "product", false);
+  Phase2ProductClient explicitProduct(explicitConfig);
+  explicitProduct.doRequest(requestParams(false), request, runtime);
+  const string explicitAgent = server.nextUserAgent();
+  EXPECT_NE(string::npos, explicitAgent.find(" acua/1.0.0 (")) << explicitAgent;
+  EXPECT_NE(string::npos, explicitAgent.find(";ep=p;")) << explicitAgent;
+  EXPECT_NE(string::npos, explicitAgent.find(";pv=1.2.3;")) << explicitAgent;
+  EXPECT_EQ(string::npos, explicitAgent.find("f=")) << explicitAgent;
+
+  Models::Config localConfig = receiverConfig(server, "", false);
+  localConfig.deleteEndpoint();
+  Phase2ProductClient localProduct(localConfig, server.endpoint());
+  localProduct.doRequest(requestParams(false), request, runtime);
+  const string localAgent = server.nextUserAgent();
+  EXPECT_NE(string::npos, localAgent.find(";ep=l;")) << localAgent;
+  EXPECT_NE(string::npos, localAgent.find(";pv=1.2.3;")) << localAgent;
+
+  Models::Config legacyConfig = receiverConfig(server, "", false);
+  UnmarkedProductClient legacyProduct(legacyConfig);
+  legacyProduct.doRequest(requestParams(false), request, runtime);
+  const string legacyAgent = server.nextUserAgent();
+  EXPECT_NE(string::npos, legacyAgent.find(" acua/1.0.0 (")) << legacyAgent;
+  EXPECT_NE(string::npos, legacyAgent.find(";ep=u;")) << legacyAgent;
+  EXPECT_EQ(string::npos, legacyAgent.find("pv=")) << legacyAgent;
+
+  request.setEndpointOverride(server.endpoint());
+  legacyProduct.doRequest(requestParams(false), request, runtime);
+  const string overrideAgent = server.nextUserAgent();
+  EXPECT_NE(string::npos, overrideAgent.find(";ep=p;")) << overrideAgent;
+  EXPECT_EQ(string::npos, overrideAgent.find("pv=")) << overrideAgent;
+}
+
+TEST(UserAgentTransportTest, ExecuteReportsFinalSpiEndpointSource) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "caller", false);
+  AlibabaCloud::OpenApi::Client client(config);
+  auto spi = make_shared<EndpointChangingSPI>();
+  client.setGatewayClient(spi);
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+
+  client.execute(requestParams(true), request, runtime);
+  string agent = server.nextUserAgent();
+  EXPECT_NE(string::npos, agent.find(" acua/1.0.0 (")) << agent;
+  EXPECT_NE(string::npos, agent.find(";ep=u;")) << agent;
+  EXPECT_NE(string::npos, agent.find(";pv=n;")) << agent;
+  EXPECT_EQ(agent, spi->capturedUserAgent);
+  EXPECT_EQ("kept", spi->capturedConfigurationHeader);
+
+  auto explicitSpi = make_shared<EndpointChangingSPI>("s");
+  client.setGatewayClient(explicitSpi);
+  client.execute(requestParams(true), request, runtime);
+  agent = server.nextUserAgent();
+  EXPECT_NE(string::npos, agent.find(";ep=s;")) << agent;
+  EXPECT_NE(string::npos, agent.find(";pv=n;")) << agent;
+  EXPECT_NE(string::npos, agent.find("acuc/0.1 (caller)")) << agent;
+  EXPECT_EQ(agent, explicitSpi->capturedUserAgent);
+}
+
+TEST(UserAgentTransportTest, ExecuteUsesProductIdAndFinalAuthoritySourceRules) {
+  LocalHttpServer server;
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+
+  Models::Config localConfig = receiverConfig(server, "", false);
+  localConfig.deleteEndpoint();
+  AlibabaCloud::OpenApi::Client localClient(localConfig);
+  UserAgentTestAccess::setProductId(localClient, "test");
+  localClient.setGatewayClient(make_shared<LocalProductEndpointSPI>(server.endpoint()));
+  localClient.execute(requestParams(true), request, runtime);
+  const string localAgent = server.nextUserAgent();
+  EXPECT_NE(string::npos, localAgent.find(";ep=l;")) << localAgent;
+
+  Models::Config providedConfig = receiverConfig(server, "", false);
+  AlibabaCloud::OpenApi::Client providedClient(providedConfig);
+  providedClient.setGatewayClient(make_shared<EndpointChangingSPI>("p"));
+  providedClient.execute(requestParams(true), request, runtime);
+  const string providedAgent = server.nextUserAgent();
+  EXPECT_NE(string::npos, providedAgent.find(";ep=p;")) << providedAgent;
+
+  Models::Config unknownConfig = receiverConfig(server, "", false);
+  unknownConfig.setEndpoint("original.invalid");
+  AlibabaCloud::OpenApi::Client unknownClient(unknownConfig);
+  unknownClient.setGatewayClient(make_shared<ConfigurationHostSPI>(server.endpoint()));
+  unknownClient.execute(requestParams(true), request, runtime);
+  const string unknownAgent = server.nextUserAgent();
+  EXPECT_NE(string::npos, unknownAgent.find(";ep=u;")) << unknownAgent;
+}
+
+TEST(UserAgentTransportTest, ExecuteUsesEquivalentTransportAuthorityAndPreservesGatewayUserAgent) {
+  LocalHttpServer server;
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+  const string localhost = "localhost" + server.endpoint().substr(server.endpoint().find(':'));
+
+  Models::Config equivalentConfig = receiverConfig(server, "", false);
+  equivalentConfig.setEndpoint("original.invalid");
+  AlibabaCloud::OpenApi::Client equivalentClient(equivalentConfig);
+  string upperLocalhost = localhost;
+  transform(upperLocalhost.begin(), upperLocalhost.end(), upperLocalhost.begin(), ::toupper);
+  equivalentClient.setGatewayClient(make_shared<FinalAuthorityRegressionSPI>(localhost, upperLocalhost, true, "p"));
+  equivalentClient.execute(requestParams(true), request, runtime);
+  const string equivalentAgent = server.nextUserAgent();
+  EXPECT_NE(string::npos, equivalentAgent.find(";ep=p;")) << equivalentAgent;
+
+  Models::Config emptyConfig = receiverConfig(server, "", false);
+  emptyConfig.deleteEndpoint();
+  Phase2ProductClient emptyClient(emptyConfig);
+  emptyClient.setMetadataKeys({{"endpointSource", "l"}, {"productVersion", "1.2.3"}});
+  emptyClient.setGatewayClient(make_shared<FinalAuthorityRegressionSPI>(server.endpoint(), "", true));
+  emptyClient.execute(requestParams(true), request, runtime);
+  const string emptyAgent = server.nextUserAgent();
+  EXPECT_NE(string::npos, emptyAgent.find(";ep=u;")) << emptyAgent;
+
+  Models::Config dualConfig = receiverConfig(server, "", false);
+  dualConfig.setEndpoint("original.invalid");
+  AlibabaCloud::OpenApi::Client dualClient(dualConfig);
+  dualClient.setGatewayClient(make_shared<FinalAuthorityRegressionSPI>(
+      server.endpoint(), "stale.invalid", true, "s", "", "", true));
+  dualClient.execute(requestParams(true), request, runtime);
+  const string dualAgent = server.nextUserAgent();
+  EXPECT_NE(string::npos, dualAgent.find(";ep=u;")) << dualAgent;
+
+  const string gatewayUserAgent = "gateway-config acua/1.0.0 (ep=p;pv=n)";
+  Models::Config customConfig = receiverConfig(server, "", false);
+  customConfig.setEndpoint("original.invalid");
+  AlibabaCloud::OpenApi::Client customClient(customConfig);
+  customClient.setGatewayClient(make_shared<FinalAuthorityRegressionSPI>(
+      server.endpoint(), "", false, "", gatewayUserAgent));
+  customClient.execute(requestParams(true), request, runtime);
+  EXPECT_EQ(gatewayUserAgent, server.nextUserAgent());
+
+  auto mixedSpi = make_shared<FinalAuthorityRegressionSPI>(
+      server.endpoint(), "", false, "", "", gatewayUserAgent);
+  AlibabaCloud::OpenApi::Client mixedClient(customConfig);
+  mixedClient.setGatewayClient(mixedSpi);
+  mixedClient.execute(requestParams(true), request, runtime);
+  server.nextUserAgent();
+  EXPECT_EQ(gatewayUserAgent, mixedSpi->responseGatewayUserAgent);
+}
+
+TEST(UserAgentTransportTest, ExecuteRejectsInheritedLocationSourceWithoutSharedMapMutation) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "caller", false);
+  Phase2ProductClient client(config);
+  client.setEndpointSourceForTest("s");
+  auto spi = make_shared<EndpointChangingSPI>();
+  client.setGatewayClient(spi);
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+
+  client.execute(requestParams(true), request, runtime);
+  const string agent = server.nextUserAgent();
+  EXPECT_NE(string::npos, agent.find(";ep=u;")) << agent;
+  EXPECT_NE(string::npos, agent.find(";pv=1.2.3;")) << agent;
+  EXPECT_EQ("s", client.endpointSourceForTest());
+
+  auto explicitSpi = make_shared<EndpointChangingSPI>("s");
+  client.setGatewayClient(explicitSpi);
+  client.execute(requestParams(true), request, runtime);
+  const string explicitAgent = server.nextUserAgent();
+  EXPECT_NE(string::npos, explicitAgent.find(";ep=s;")) << explicitAgent;
+  EXPECT_EQ("s", client.endpointSourceForTest());
+}
+
+TEST(UserAgentTransportTest, ExecuteUsesOnlyExplicitValidSourceWhenSpiKeepsEndpoint) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "caller", false);
+  Phase2ProductClient client(config);
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+
+  client.setGatewayClient(make_shared<EndpointSourceOnlySPI>("l"));
+  client.execute(requestParams(true), request, runtime);
+  const string locationAgent = server.nextUserAgent();
+  EXPECT_NE(string::npos, locationAgent.find(";ep=l;")) << locationAgent;
+  EXPECT_NE(string::npos, locationAgent.find(";pv=1.2.3;")) << locationAgent;
+
+  client.setGatewayClient(make_shared<EndpointSourceOnlySPI>("inherited"));
+  client.execute(requestParams(true), request, runtime);
+  const string invalidAgent = server.nextUserAgent();
+  EXPECT_NE(string::npos, invalidAgent.find(";ep=u;")) << invalidAgent;
+
+  request.setEndpointOverride(server.endpoint());
+  client.setGatewayClient(make_shared<EndpointSourceOnlySPI>("l"));
+  client.execute(requestParams(true), request, runtime);
+  const string overrideAgent = server.nextUserAgent();
+  EXPECT_NE(string::npos, overrideAgent.find(";ep=p;")) << overrideAgent;
 }
 
 // execute freezes one credential acquisition before building the UA and hands
@@ -1551,8 +2302,7 @@ TEST(UserAgentTransportTest, CallerContentEscapedOnWire) {
   Darabonba::RuntimeOptions runtime;
 
   client.doRequest(requestParams(false), request, runtime);
-  const string block = " acua/0.5.0 (" + UserAgentTestAccess::formatUserAgentFields(UserAgentTestAccess::officialUserAgentFields("n", "anonymous")) + ")";
-  EXPECT_EQ(Utils::getUserAgent("") + block + " acuc/0.1 (team/blue %28test%29;a=d 100%25%5C)",
+  EXPECT_EQ(UserAgentTestAccess::getUserAgentValueWithMetadata(caller, false, "n", "anonymous", "", "p", "n"),
             server.nextUserAgent());
 }
 
@@ -1568,11 +2318,11 @@ TEST(UserAgentTransportTest, DirectConfigAccessKeyDegradesToType) {
   Darabonba::RuntimeOptions runtime;
 
 #ifdef OPENAPI_TEST_HAS_CREDENTIAL_PATH
-  const string expect = UserAgentTestAccess::getUserAgentValue(caller, false, "n", "access_key", "", "p,a");
+  const string expect = UserAgentTestAccess::getUserAgentValueWithMetadata(caller, false, "n", "access_key", "p,a", "p", "n");
   ASSERT_NE(string::npos, expect.find(";ac=n;cp=p,a;")) << expect;
   EXPECT_EQ(string::npos, expect.find("cp=u,a")) << expect;
 #else
-  const string expect = UserAgentTestAccess::getUserAgentValue(caller, false, "n", "access_key");
+  const string expect = UserAgentTestAccess::getUserAgentValueWithMetadata(caller, false, "n", "access_key", "", "p", "n");
   ASSERT_NE(string::npos, expect.find(";ac=n;cp=u,a;")) << expect;
   EXPECT_EQ(string::npos, expect.find("cp=p,")) << expect;
 #endif
@@ -1743,6 +2493,12 @@ class OSSPrivateLinkProductClient : public AlibabaCloud::OpenApi::Client {
                          const Darabonba::RuntimeOptions &runtime) {
     return postOSSObjectWithURL(url, bucketName, form, runtime);
   }
+  void useGeneratedLocationMetadata() {
+    auto keys = _attributeMap.getKey();
+    keys["endpointSource"] = "l";
+    keys["productVersion"] = "1.2.3";
+    _attributeMap.setKey(keys);
+  }
 };
 
 // OSS PrivateLink upload keeps the caller endpoint as Host and appends the
@@ -1755,6 +2511,7 @@ TEST(OSSPrivateURLTest, PreservesHostAndPathOnWire) {
   server.setPayload("<PostResponse><Key>dir/file.bin</Key></PostResponse>");
   Models::Config config = receiverConfig(server, "CppDemo", false);
   OSSPrivateLinkProductClient client(config);
+  client.useGeneratedLocationMetadata();
   Darabonba::Json form = Darabonba::Json::object();
   form["host"] = "oss-cn-hangzhou.aliyuncs.com";
   form["OSSAccessKeyId"] = "test-id";
@@ -1773,6 +2530,10 @@ TEST(OSSPrivateURLTest, PreservesHostAndPathOnWire) {
                               ? prefix + "test-bucket/"
                               : prefix + "/test-bucket/";
     EXPECT_EQ("http://oss-private.invalid" + expect, server.nextTarget());
+    const string userAgent = server.nextUserAgent();
+    EXPECT_NE(string::npos, userAgent.find(" acua/1.0.0 (")) << userAgent;
+    EXPECT_NE(string::npos, userAgent.find(";ep=p;")) << userAgent;
+    EXPECT_NE(string::npos, userAgent.find(";pv=1.2.3;")) << userAgent;
   }
   EXPECT_EQ(size_t(4), server.requestCount());
 }
@@ -1821,6 +2582,216 @@ TEST(OSSPrivateURLTest, ErrorXMLKeepsCodeAndIdentifiers) {
     EXPECT_EQ(int64_t(403), ex.statusCode());
   }
   EXPECT_EQ(size_t(1), server.requestCount());
+}
+
+TEST(UserAgentValueTest, MetadataWrappersPreserveFallbacksAndExistingBlocks) {
+  map<string, string> headers;
+  UserAgentTestAccess::applyUserAgentWithMetadata(
+      headers, "client", "configured", false, "n", "access_key", "p,t", "", "");
+  EXPECT_EQ(string::npos, headers["user-agent"].find(" acua/1.0.0 ("));
+
+  headers.clear();
+  UserAgentTestAccess::applyUserAgentWithMetadata(
+      headers, "client acua/1.0.0 (ep=p;pv=1.2.3)", "configured", false, "n", "access_key", "p,t", "s", "2.3.4");
+  const auto firstBlock = headers["user-agent"].find(" acua/1.0.0 (");
+  EXPECT_NE(string::npos, firstBlock);
+  EXPECT_EQ(string::npos, headers["user-agent"].find(" acua/1.0.0 (", firstBlock + 1));
+  EXPECT_NE(string::npos, headers["user-agent"].find(";ep=s;"));
+  EXPECT_NE(string::npos, headers["user-agent"].find(";d=openapi-core@" EXPECTED_CORE_VERSION ";"));
+  EXPECT_NE(string::npos, headers["user-agent"].find(";pv=2.3.4;"));
+
+  headers.clear();
+  UserAgentTestAccess::applyUserAgentForAuthTypeWithSnapshotAndMetadata(
+      headers, "configured", false, "n", "AK", "access_key", "p,t", "", "");
+  EXPECT_EQ(string::npos, headers["user-agent"].find(" acua/1.0.0 ("));
+
+  headers.clear();
+  UserAgentTestAccess::applyUserAgentWithMetadata(
+      headers, "client", "configured", true, "n", "access_key", "p,t", "p", "n");
+  EXPECT_EQ("client", headers["user-agent"]);
+}
+
+class MetadataProbeClient : public AlibabaCloud::OpenApi::Client {
+ public:
+  explicit MetadataProbeClient(Models::Config &config) : Client(config) {}
+
+  void setMetadataKeys(const map<string, string> &keys) {
+    _attributeMap.setKey(keys);
+  }
+};
+
+TEST(UserAgentTransportTest, MetadataUsesOverridesAndOnlyConfirmedValues) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "CppDemo", false);
+  MetadataProbeClient client(config);
+
+  client.setMetadataKeys({});
+  EXPECT_EQ(make_pair(string("u"), string("")), UserAgentTestAccess::clientMetadata(client));
+
+  client.setMetadataKeys({{"endpointSource", "invalid"}, {"productVersion", ""}});
+  EXPECT_EQ(make_pair(string("u"), string("")), UserAgentTestAccess::clientMetadata(client));
+
+  client.setMetadataKeys({{"endpointSource", "s"}, {"productVersion", "1.2.3"}});
+  EXPECT_EQ(make_pair(string("s"), string("1.2.3")), UserAgentTestAccess::clientMetadata(client));
+
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+  request.setEndpointOverride(server.endpoint());
+  client.doRPCRequest("DescribeTest", "2020-01-01", "http", "POST", "Anonymous", "json", request, runtime);
+  EXPECT_NE(string::npos, server.nextUserAgent().find(";ep=p;"));
+}
+
+TEST(UserAgentTransportTest, EveryPublicRequestEntryCarriesConfirmedMetadata) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "CppDemo", false);
+  MetadataProbeClient client(config);
+  client.setMetadataKeys({{"endpointSource", "s"}, {"productVersion", "1.2.3"}});
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+
+  const auto expectMetadata = [&](const string &agent) {
+    EXPECT_NE(string::npos, agent.find(" acua/1.0.0 (")) << agent;
+    EXPECT_NE(string::npos, agent.find(";ep=s;")) << agent;
+    EXPECT_NE(string::npos, agent.find(";pv=1.2.3;")) << agent;
+  };
+
+  client.doRPCRequest("DescribeTest", "2020-01-01", "http", "POST", "Anonymous", "json", request, runtime);
+  expectMetadata(server.nextUserAgent());
+  client.doROARequest("DescribeTest", "2020-01-01", "http", "POST", "Anonymous", "/", "json", request, runtime);
+  expectMetadata(server.nextUserAgent());
+  client.doROARequestWithForm("DescribeTest", "2020-01-01", "http", "POST", "Anonymous", "/", "json", request, runtime);
+  expectMetadata(server.nextUserAgent());
+  client.doRequest(requestParams(false), request, runtime);
+  expectMetadata(server.nextUserAgent());
+  client.setGatewayClient(make_shared<AlibabaCloud::Gateway::POP>());
+  client.execute(requestParams(true), request, runtime);
+  expectMetadata(server.nextUserAgent());
+  EXPECT_EQ(size_t(5), server.requestCount());
+}
+
+TEST(UserAgentTransportTest, MetadataEnumeratesSourceAndOverrideBranches) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "CppDemo", false);
+  MetadataProbeClient client(config);
+  for (const string &source : {"p", "l", "s", "u", "invalid"}) {
+    client.setMetadataKeys({{"endpointSource", source}, {"productVersion", "1.2.3"}});
+    Models::OpenApiRequest request;
+    Darabonba::RuntimeOptions runtime;
+    client.doRPCRequest("DescribeTest", "2020-01-01", "http", "POST", "Anonymous", "json", request, runtime);
+    const string expected = source == "invalid" ? "u" : source;
+    EXPECT_NE(string::npos, server.nextUserAgent().find(";ep=" + expected + ";")) << source;
+  }
+
+  client.setMetadataKeys({{"endpointSource", "l"}, {"productVersion", "1.2.3"}});
+  Models::OpenApiRequest emptyOverride;
+  Darabonba::RuntimeOptions emptyRuntime;
+  emptyOverride.setEndpointOverride("");
+  client.doRPCRequest("DescribeTest", "2020-01-01", "http", "POST", "Anonymous", "json", emptyOverride, emptyRuntime);
+  EXPECT_NE(string::npos, server.nextUserAgent().find(";ep=l;"));
+
+  Models::OpenApiRequest overrideRequest;
+  Darabonba::RuntimeOptions overrideRuntime;
+  overrideRequest.setEndpointOverride(server.endpoint());
+  client.doRPCRequest("DescribeTest", "2020-01-01", "http", "POST", "Anonymous", "json", overrideRequest, overrideRuntime);
+  EXPECT_NE(string::npos, server.nextUserAgent().find(";ep=p;"));
+
+  Models::Config emptyEndpoint;
+  emptyEndpoint.setEndpoint("");
+  MetadataProbeClient emptyClient(emptyEndpoint);
+  EXPECT_EQ(make_pair(string("u"), string("n")), UserAgentTestAccess::clientMetadata(emptyClient));
+}
+
+TEST(UserAgentTransportTest, PublicEntriesCoverCredentialAndSpiBranches) {
+  LocalHttpServer server;
+  Models::Config config = receiverConfig(server, "CppDemo", false);
+  AlibabaCloud::Credentials::Models::CredentialModel credential;
+  credential.setType("access_key");
+  credential.setAccessKeyId("ak");
+  credential.setAccessKeySecret("secret");
+  config.setCredential(make_shared<AlibabaCloud::Credentials::Client>(
+      make_shared<CountingCredentialProvider>(credential)));
+  MetadataProbeClient client(config);
+  client.setMetadataKeys({{"endpointSource", "s"}, {"productVersion", "1.2.3"}});
+  Models::OpenApiRequest request;
+  Darabonba::RuntimeOptions runtime;
+
+  client.doRPCRequest("DescribeTest", "2020-01-01", "http", "POST", "AK", "json", request, runtime);
+  EXPECT_NE(string::npos, server.nextUserAgent().find(";ep=s;"));
+  client.doROARequest("DescribeTest", "2020-01-01", "http", "POST", "AK", "/", "json", request, runtime);
+  EXPECT_NE(string::npos, server.nextUserAgent().find(";ep=s;"));
+  client.doROARequestWithForm("DescribeTest", "2020-01-01", "http", "POST", "AK", "/", "json", request, runtime);
+  EXPECT_NE(string::npos, server.nextUserAgent().find(";ep=s;"));
+  Models::Params params = requestParams(false);
+  params.setAuthType("AK");
+  client.doRequest(params, request, runtime);
+  EXPECT_NE(string::npos, server.nextUserAgent().find(";ep=s;"));
+
+  client.setGatewayClient(make_shared<EndpointChangingSPI>());
+  client.execute(requestParams(true), request, runtime);
+  EXPECT_NE(string::npos, server.nextUserAgent().find(";ep=u;"));
+
+  client.setGatewayClient(make_shared<EndpointSourceOnlySPI>("l"));
+  client.execute(requestParams(true), request, runtime);
+  EXPECT_NE(string::npos, server.nextUserAgent().find(";ep=l;"));
+
+  request.setEndpointOverride(server.endpoint());
+  client.setGatewayClient(make_shared<EndpointSourceOnlySPI>("invalid"));
+  client.execute(requestParams(true), request, runtime);
+  EXPECT_NE(string::npos, server.nextUserAgent().find(";ep=p;"));
+
+  client.setMetadataKeys({{"productVersion", "other"}});
+  client.checkConfig(config);
+  EXPECT_EQ("other", UserAgentTestAccess::clientMetadata(client).second);
+}
+
+TEST(UserAgentValueTest, MetadataWrappersCoverArgumentMatrix) {
+  for (const bool disabled : {false, true}) {
+    for (const auto &item : vector<pair<string, string>>{{"", ""}, {"l", ""}, {"", "2.3.4"}, {"s", "2.3.4"}}) {
+      map<string, string> headers;
+      UserAgentTestAccess::applyUserAgentWithMetadata(
+          headers, "client acua/0.5.0 (cp=c,a)", "configured", disabled,
+          "n", "access_key", "p,t", item.first, item.second);
+      if (disabled) {
+        EXPECT_EQ("client acua/0.5.0 (cp=c,a)", headers["user-agent"]);
+      } else if (item.first.empty() && item.second.empty()) {
+        EXPECT_EQ(string::npos, headers["user-agent"].find(" acua/1.0.0 ("));
+      } else {
+        EXPECT_NE(string::npos, headers["user-agent"].find(" acua/1.0.0 ("));
+      }
+    }
+  }
+
+  for (const string &authType : {"AK", "Anonymous"}) {
+    map<string, string> headers;
+    UserAgentTestAccess::applyUserAgentForAuthTypeWithSnapshotAndMetadata(
+        headers, "configured", false, "n", authType, "access_key", "p,t", "l", "2.3.4");
+    EXPECT_NE(string::npos, headers["user-agent"].find(";ep=l;"));
+    EXPECT_NE(string::npos, headers["user-agent"].find(";pv=2.3.4;"));
+  }
+
+  for (const bool disabled : {false, true}) {
+    for (const string &caller : {"", "caller acua/0.5.0 (cp=c,a)", "caller acua/1.0.0 (ep=p;pv=1.2.3)", "bad\tcaller"}) {
+      for (const auto &metadata : vector<pair<string, string>>{{"", ""}, {"l", ""}, {"s", "2.3.4"}}) {
+        for (const string &authType : {"AK", "Anonymous"}) {
+          map<string, string> headers = {{"User-Agent", caller}, {"x-acs-credentials-provider", "cli_profile/static_ak"}};
+          UserAgentTestAccess::applyUserAgentWithMetadata(
+              headers, "client", "configured", disabled, "n", "access_key", "p,t",
+              metadata.first, metadata.second);
+          if (disabled) {
+            EXPECT_EQ(caller.empty() ? "client" : caller, headers["user-agent"]);
+          } else {
+            EXPECT_FALSE(headers["user-agent"].empty());
+          }
+          UserAgentTestAccess::applyUserAgentForAuthTypeWithSnapshotAndMetadata(
+              headers, "configured", disabled, "n", authType, "access_key", "p,t",
+              metadata.first, metadata.second);
+          if (!disabled) {
+            EXPECT_FALSE(headers["user-agent"].empty());
+          }
+        }
+      }
+    }
+  }
 }
 
 int main(int argc, char **argv) {

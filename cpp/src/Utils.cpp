@@ -10,6 +10,7 @@
 #include <openssl/md5.h>
 #include <openssl/evp.h>
 #include <map>
+#include <mutex>
 #include <vector>
 #include <string>
 #include <sstream>
@@ -36,6 +37,66 @@ namespace OpenApi
 {
 namespace Utils
 {
+
+namespace {
+std::mutex userAgentAttributeMapMutex;
+}
+
+AlibabaCloud::Gateway::Models::AttributeMap Utils::copyAttributeMap(
+    AlibabaCloud::Gateway::Models::AttributeMap &source) {
+  std::lock_guard<std::mutex> lock(userAgentAttributeMapMutex);
+  AlibabaCloud::Gateway::Models::AttributeMap copied;
+  if (source.hasKey()) {
+    copied.setKey(source.getKey());
+  }
+  if (source.hasAttributes()) {
+    copied.setAttributes(source.attributes());
+  }
+  return copied;
+}
+
+void Utils::mergeAttributeMap(AlibabaCloud::Gateway::Models::AttributeMap &source,
+    AlibabaCloud::Gateway::Models::AttributeMap &before,
+    AlibabaCloud::Gateway::Models::AttributeMap &request) {
+  std::lock_guard<std::mutex> lock(userAgentAttributeMapMutex);
+  const bool sourceHadKey = source.hasKey();
+  const map<string, string> originalSourceKeys = sourceHadKey ? source.getKey() : map<string, string>();
+  map<string, string> sourceKeys = originalSourceKeys;
+  const auto beforeKeys = before.hasKey() ? before.getKey() : map<string, string>();
+  const auto requestKeys = request.hasKey() ? request.getKey() : map<string, string>();
+  for (const auto &entry : beforeKeys) {
+    if (entry.first != "endpointSource" && requestKeys.find(entry.first) == requestKeys.end()) {
+      sourceKeys.erase(entry.first);
+    }
+  }
+  for (const auto &entry : requestKeys) {
+    const auto beforeEntry = beforeKeys.find(entry.first);
+    if (entry.first != "endpointSource" &&
+        (beforeEntry == beforeKeys.end() || entry.second != beforeEntry->second)) {
+      sourceKeys[entry.first] = entry.second;
+    }
+  }
+  if (!sourceHadKey || originalSourceKeys != sourceKeys) {
+    source.setKey(sourceKeys);
+  }
+  if (source.hasAttributes() || request.hasAttributes()) {
+    auto sourceAttributes = source.attributes();
+    const auto beforeAttributes = before.attributes();
+    const auto requestAttributes = request.attributes();
+    for (auto it = beforeAttributes.begin(); it != beforeAttributes.end(); ++it) {
+      if (requestAttributes.find(it.key()) == requestAttributes.end()) {
+        sourceAttributes.erase(it.key());
+      }
+    }
+    for (auto it = requestAttributes.begin(); it != requestAttributes.end(); ++it) {
+      const auto beforeEntry = beforeAttributes.find(it.key());
+      if (beforeEntry == beforeAttributes.end() || it.value() != beforeEntry.value()) {
+        sourceAttributes[it.key()] = it.value();
+      }
+    }
+    source.setAttributes(sourceAttributes);
+  }
+}
 
 // Helper function to URL encode
 static string urlEncode(const string &str) {
@@ -786,6 +847,7 @@ static string percentByte(unsigned char value);
 static bool isUserAgentFieldLiteralByte(unsigned char value);
 
 static const char *const ACUA_PREFIX = "acua/0.5.0";
+static const char *const ACUA_PHASE2_PREFIX = "acua/1.0.0";
 static const char *const ACUC_PREFIX = "acuc/0.1";
 
 static const map<string, string> &agentRules() {
@@ -934,12 +996,19 @@ string Utils::credentialPathWithSnapshot(const string &typeName, const string &p
 
 string Utils::applyUserAgentCredentialPath(const string &userAgent,
     const string &credentialType, const string &credentialPath) {
-  const string blockPrefix = string(" ") + ACUA_PREFIX + " (";
-  size_t start = userAgent.find(blockPrefix);
+  size_t start = string::npos;
+  size_t fieldsStart = string::npos;
+  for (const char *prefix : {ACUA_PREFIX, ACUA_PHASE2_PREFIX}) {
+    const string blockPrefix = string(" ") + prefix + " (";
+    start = userAgent.find(blockPrefix);
+    if (start != string::npos) {
+      fieldsStart = start + blockPrefix.size();
+      break;
+    }
+  }
   if (start == string::npos) {
     return userAgent;
   }
-  size_t fieldsStart = start + blockPrefix.size();
   size_t fieldsEnd = userAgent.find(')', fieldsStart);
   if (fieldsEnd == string::npos) {
     return userAgent;
@@ -986,7 +1055,11 @@ map<string, string> Utils::officialUserAgentFields(const string &asyncCall,
     const string &credentialType, const string &providerName, const string &credentialPath) {
   map<string, string> fields;
   fields["l"] = "C++/" + compilerToolchainVersion();
-  fields["d"] = "openapi-core@1.0.1";
+#ifdef ALIBABACLOUD_OPENAPI_CORE_VERSION
+  fields["d"] = "openapi-core@" ALIBABACLOUD_OPENAPI_CORE_VERSION;
+#else
+  fields["d"] = "openapi-core@u";
+#endif
   fields["sg"] = "2";
   fields["a"] = detectedAgents();
   // The C++ client is synchronous, so the DSL sentinel resolves to a sync entry.
@@ -1001,11 +1074,34 @@ string Utils::getUserAgentValue(const string &userAgent, bool disableSdkUserAgen
   if (disableSdkUserAgentInsights) {
     return getUserAgent(userAgent);
   }
-  const map<string, string> officialFields = officialUserAgentFields(asyncCall, credentialType, providerName, credentialPath);
+  return buildUserAgent(userAgent, false, ACUA_PREFIX,
+    officialUserAgentFields(asyncCall, credentialType, providerName, credentialPath));
+}
+
+string Utils::getUserAgentValueWithMetadata(const string &userAgent, bool disableSdkUserAgentInsights,
+    const string &asyncCall, const string &credentialType, const string &credentialPath,
+    const string &endpointSource, const string &productVersion) {
+  if (disableSdkUserAgentInsights) {
+    return getUserAgent(userAgent);
+  }
+  map<string, string> officialFields = officialUserAgentFields(
+    asyncCall, credentialType, "", credentialPath);
+  officialFields["ep"] = endpointSource.empty() ? "u" : endpointSource;
+  if (!productVersion.empty()) {
+    officialFields["pv"] = productVersion;
+  }
+  return buildUserAgent(userAgent, disableSdkUserAgentInsights, ACUA_PHASE2_PREFIX, officialFields);
+}
+
+string Utils::buildUserAgent(const string &userAgent, bool disableSdkUserAgentInsights,
+    const string &prefix, const map<string, string> &officialFields) {
+  if (disableSdkUserAgentInsights) {
+    return getUserAgent(userAgent);
+  }
   string result = getDefaultAgent();
   const string fields = formatUserAgentFields(officialFields);
   if (!fields.empty()) {
-    result += string(" ") + ACUA_PREFIX + " (" + fields + ")";
+    result += string(" ") + prefix + " (" + fields + ")";
   }
   if (!userAgent.empty() && isValidUserAgentText(userAgent)) {
     result += string(" ") + ACUC_PREFIX + " (" + encodeUserAgentCaller(userAgent) + ")";
@@ -1016,6 +1112,48 @@ string Utils::getUserAgentValue(const string &userAgent, bool disableSdkUserAgen
 void Utils::applyUserAgent(map<string, string> &headers, const string &clientUserAgentValue,
     const string &configuredUserAgent, bool disableSdkUserAgentInsights,
     const string &asyncCall, const string &credentialType, const string &credentialPath) {
+  applyUserAgentWithMetadata(headers, clientUserAgentValue, configuredUserAgent,
+    disableSdkUserAgentInsights, asyncCall, credentialType, credentialPath, "", "");
+}
+
+void Utils::applyUserAgentEndpointSource(map<string, string> &headers, const string &endpointSource) {
+  if (endpointSource != "p" && endpointSource != "l" && endpointSource != "s" && endpointSource != "u") {
+    return;
+  }
+  const string blockPrefix = string(" ") + ACUA_PHASE2_PREFIX + " (";
+  for (auto &entry : headers) {
+    string key = entry.first;
+    transform(key.begin(), key.end(), key.begin(), ::tolower);
+    if (key != "user-agent") {
+      continue;
+    }
+    const size_t blockStart = entry.second.find(blockPrefix);
+    if (blockStart == string::npos) {
+      continue;
+    }
+    const size_t fieldsStart = blockStart + blockPrefix.size();
+    const size_t fieldsEnd = entry.second.find(')', fieldsStart);
+    if (fieldsEnd == string::npos) {
+      continue;
+    }
+    string fields = entry.second.substr(fieldsStart, fieldsEnd - fieldsStart);
+    size_t epStart = fields.find("ep=");
+    if (epStart != string::npos && (epStart == 0 || fields[epStart - 1] == ';')) {
+      const size_t valueStart = epStart + 3;
+      size_t valueEnd = fields.find(';', valueStart);
+      if (valueEnd == string::npos) {
+        valueEnd = fields.size();
+      }
+      fields.replace(valueStart, valueEnd - valueStart, endpointSource);
+      entry.second = entry.second.substr(0, fieldsStart) + fields + entry.second.substr(fieldsEnd);
+    }
+  }
+}
+
+void Utils::applyUserAgentWithMetadata(map<string, string> &headers, const string &clientUserAgentValue,
+    const string &configuredUserAgent, bool disableSdkUserAgentInsights,
+    const string &asyncCall, const string &credentialType, const string &credentialPath,
+    const string &endpointSource, const string &productVersion) {
   // x-acs-credentials-provider is a caller-visible diagnostic header. It is
   // never read back: only the signing snapshot path selects cp.
   const string providerName;
@@ -1039,7 +1177,12 @@ void Utils::applyUserAgent(map<string, string> &headers, const string &clientUse
     return;
   }
   const string effective = hasCaller && isValidUserAgentText(caller) ? caller : configuredUserAgent;
-  headers["user-agent"] = getUserAgentValue(effective, false, asyncCall, credentialType, providerName, credentialPath);
+  if (endpointSource.empty() && productVersion.empty()) {
+    headers["user-agent"] = getUserAgentValue(effective, false, asyncCall, credentialType, providerName, credentialPath);
+    return;
+  }
+  headers["user-agent"] = getUserAgentValueWithMetadata(effective, false, asyncCall,
+    credentialType, credentialPath, endpointSource, productVersion);
 }
 
 /**
@@ -1055,7 +1198,7 @@ static bool isUserAgentListField(const string &key) {
  * reported as the unknown code "u".
  */
 static bool isUserAgentEnumField(const string &key) {
-  return key == "sg" || key == "cs" || key == "cm" || key == "ac";
+  return key == "sg" || key == "cs" || key == "cm" || key == "ac" || key == "ep";
 }
 
 /**
@@ -1310,10 +1453,18 @@ string Utils::getEndpointRules(const string &product, const string &regionId, co
 void Utils::applyUserAgentForAuthTypeWithSnapshot(map<string, string> &headers,
     const string &userAgent, bool disableSdkUserAgentInsights, const string &asyncCall,
     const string &authType, const string &credentialType, const string &credentialPath) {
+  applyUserAgentForAuthTypeWithSnapshotAndMetadata(headers, userAgent,
+    disableSdkUserAgentInsights, asyncCall, authType, credentialType, credentialPath, "", "");
+}
+
+void Utils::applyUserAgentForAuthTypeWithSnapshotAndMetadata(map<string, string> &headers,
+    const string &userAgent, bool disableSdkUserAgentInsights, const string &asyncCall,
+    const string &authType, const string &credentialType, const string &credentialPath,
+    const string &endpointSource, const string &productVersion) {
   const string legacy = disableSdkUserAgentInsights ? getUserAgent(userAgent) : "";
-  applyUserAgent(headers, legacy, userAgent, disableSdkUserAgentInsights, asyncCall,
+  applyUserAgentWithMetadata(headers, legacy, userAgent, disableSdkUserAgentInsights, asyncCall,
     credentialTypeForAuthType(headers, authType, credentialType),
-    authType == "Anonymous" ? "" : credentialPath);
+    authType == "Anonymous" ? "" : credentialPath, endpointSource, productVersion);
 }
 
 string Utils::getUserAgentValueWithSnapshot(const string &userAgent, bool disableSdkUserAgentInsights,

@@ -175,6 +175,37 @@ func TestOSSPrivateURLUpload(t *testing.T) {
 	}
 }
 
+func TestOSSPrivateURLUploadReportsExplicitDestinationMetadata(t *testing.T) {
+	requests := 0
+	var wire string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		wire = r.Header.Get("User-Agent")
+		_, _ = ioutil.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(201)
+		_, _ = io.WriteString(w, "<PostResponse><Key>dir/file.bin</Key></PostResponse>")
+	}))
+	defer server.Close()
+	client, err := NewClient(new(openapiutil.Config).SetEndpoint("product.aliyuncs.com").SetOssPrivateUrl(server.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.AttributeMap.Key["endpointSource"] = dara.String("l")
+	client.AttributeMap.Key["productVersion"] = dara.String("1.2.3")
+	if _, err = client.PostOSSObjectWithURL(dara.String(server.URL), dara.String("test-bucket"), pvlForm(), new(dara.RuntimeOptions)); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 1 {
+		t.Fatalf("requests = %d, want 1", requests)
+	}
+	for _, expected := range []string{";ep=p;", ";pv=1.2.3;"} {
+		if !strings.Contains(wire, expected) {
+			t.Fatalf("User-Agent %q does not contain %q", wire, expected)
+		}
+	}
+}
+
 func TestOSSPrivateURLError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = ioutil.ReadAll(r.Body)

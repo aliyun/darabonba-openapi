@@ -1,15 +1,28 @@
 import Credential from '@alicloud/credentials';
+import * as $SPI from '@alicloud/gateway-spi';
 import LegacyUtils from '../utils';
 
-// Version of this OpenAPI core package reported in the "d" official field.
-// Keep in sync with package.json "version" (asserted by tests).
-const OPENAPI_CORE_VERSION = '1.0.11';
+// Both src/internal and dist/internal resolve the package that owns this module.
+function coreVersion(): string {
+  try {
+    const version = require('../../package.json').version;
+    if (typeof version === 'string' && /^[0-9][0-9A-Za-z.+_-]{0,127}$/.test(version)) {
+      return version;
+    }
+  } catch {
+    // A repackaged client can omit its manifest.
+  }
+  return 'u';
+}
+
+const OPENAPI_CORE_VERSION = coreVersion();
 
 // Official insights fields this SDK can confirm on its own. `d` carries the real
 // OpenAPI core version without a leading "v". Dimensions the static helper
 // cannot observe are reported with the unknown code "u". Callers cannot inject
 // entries.
 const ACUA_PREFIX = 'acua/0.5.0';
+const ACUA_PHASE2_PREFIX = 'acua/1.0.0';
 const ACUC_PREFIX = 'acuc/0.1';
 
 const AGENT_RULES: [string, string][] = [
@@ -95,6 +108,51 @@ const USER_AGENT_FIELD_LITERALS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRS
 export default class UserAgent {
   private static readonly USER_AGENT_CORE_VERSION = OPENAPI_CORE_VERSION;
 
+  static copyAttributeMap(source: $SPI.AttributeMap): $SPI.AttributeMap {
+    const sourceKey: any = source.key;
+    const sourceAttributes: any = source.attributes;
+    const copied = new $SPI.AttributeMap({});
+    copied.key = sourceKey === undefined || sourceKey === null ? sourceKey : { ...sourceKey };
+    copied.attributes = sourceAttributes === undefined || sourceAttributes === null
+      ? sourceAttributes : { ...sourceAttributes };
+    return copied;
+  }
+
+  static mergeAttributeMap(source: $SPI.AttributeMap, before: $SPI.AttributeMap, request: $SPI.AttributeMap): void {
+    const keys = source.key || {};
+    const beforeKeys = before.key || {};
+    const requestKeys = request.key || {};
+    for (const key of Object.keys(beforeKeys)) {
+      if (key !== 'endpointSource' && !Object.prototype.hasOwnProperty.call(requestKeys, key)) {
+        delete keys[key];
+      }
+    }
+    for (const key of Object.keys(requestKeys)) {
+      if (key !== 'endpointSource' &&
+          (!Object.prototype.hasOwnProperty.call(beforeKeys, key) || requestKeys[key] !== beforeKeys[key])) {
+        keys[key] = requestKeys[key];
+      }
+    }
+    source.key = keys;
+    if (source.attributes != null || request.attributes != null) {
+      const attributes = source.attributes || {};
+      const beforeAttributes = before.attributes || {};
+      const requestAttributes = request.attributes || {};
+      for (const key of Object.keys(beforeAttributes)) {
+        if (!Object.prototype.hasOwnProperty.call(requestAttributes, key)) {
+          delete attributes[key];
+        }
+      }
+      for (const key of Object.keys(requestAttributes)) {
+        if (!Object.prototype.hasOwnProperty.call(beforeAttributes, key) ||
+            requestAttributes[key] !== beforeAttributes[key]) {
+          attributes[key] = requestAttributes[key];
+        }
+      }
+      source.attributes = attributes;
+    }
+  }
+
   private static officialUserAgentFields(asyncCall: string = 'u', credentialType?: string, providerName?: string,
     credentialPathValue?: string): { [key: string]: string } {
     return {
@@ -119,13 +177,30 @@ export default class UserAgent {
   static getUserAgentValue(userAgent: string, disableSdkUserAgentInsights?: boolean,
     asyncCall: string = 'u', credentialType?: string, providerName?: string,
     credentialPathValue?: string): string {
+    return UserAgent.buildUserAgent(userAgent, disableSdkUserAgentInsights, ACUA_PREFIX,
+      UserAgent.officialUserAgentFields(asyncCall, credentialType, providerName, credentialPathValue));
+  }
+
+  private static getUserAgentValueWithMetadata(userAgent: string, disableSdkUserAgentInsights?: boolean,
+    asyncCall: string = 'u', credentialType?: string, credentialPathValue?: string,
+    endpointSource?: string, productVersion?: string): string {
+    const officialFields = UserAgent.officialUserAgentFields(asyncCall, credentialType, undefined, credentialPathValue);
+    officialFields.ep = endpointSource || 'u';
+    if (productVersion) {
+      officialFields.pv = productVersion;
+    }
+    return UserAgent.buildUserAgent(userAgent, disableSdkUserAgentInsights, ACUA_PHASE2_PREFIX, officialFields);
+  }
+
+  private static buildUserAgent(userAgent: string, disableSdkUserAgentInsights: boolean,
+    prefix: string, officialFields: { [key: string]: string }): string {
     if (disableSdkUserAgentInsights) {
       return LegacyUtils.getUserAgent(userAgent);
     }
     let result = LegacyUtils.getUserAgent('');
-    const fields = UserAgent.formatUserAgentFields(UserAgent.officialUserAgentFields(asyncCall, credentialType, providerName, credentialPathValue));
+    const fields = UserAgent.formatUserAgentFields(officialFields);
     if (fields) {
-      result += ` ${ACUA_PREFIX} (${fields})`;
+      result += ` ${prefix} (${fields})`;
     }
     if (userAgent && userAgent.length && UserAgent.isValidUserAgentText(userAgent)) {
       result += ` ${ACUC_PREFIX} (${UserAgent.encodeUserAgentCaller(userAgent)})`;
@@ -135,7 +210,8 @@ export default class UserAgent {
 
   static applyUserAgent(headers: { [key: string]: string }, clientUserAgentValue: string,
     configuredUserAgent: string, disableSdkUserAgentInsights?: boolean, asyncCall: string = 'u',
-    credential?: Credential | { type?: string; getType?: () => string }, authType?: string, credentialPathValue?: string): void {
+    credential?: Credential | { type?: string; getType?: () => string }, authType?: string, credentialPathValue?: string,
+    endpointSource?: string, productVersion?: string): void {
     if (!headers) {
       return;
     }
@@ -146,22 +222,38 @@ export default class UserAgent {
     // the authenticated path reported with this acquisition is trusted.
     const snapshotPath = authType === 'Anonymous' ? undefined : credentialPathValue;
     let caller: string | undefined;
+    const userAgentKeys: string[] = [];
     for (const key of Object.keys(headers)) {
       if (key.toLowerCase() === 'user-agent') {
+        userAgentKeys.push(key);
         const value = headers[key];
         if (value && value !== clientUserAgentValue) {
           caller = value;
         }
-        delete headers[key];
       }
     }
+    const setUserAgent = (value: string): void => {
+      if (userAgentKeys.length === 0) {
+        headers['user-agent'] = value;
+        return;
+      }
+      for (const key of userAgentKeys) {
+        headers[key] = value;
+      }
+    };
     if (disableSdkUserAgentInsights) {
-      headers['user-agent'] = caller === undefined ? clientUserAgentValue : LegacyUtils.getUserAgent(caller);
+      setUserAgent(caller === undefined ? clientUserAgentValue : LegacyUtils.getUserAgent(caller));
       return;
     }
     const effective = caller !== undefined && UserAgent.isValidUserAgentText(caller) ? caller : configuredUserAgent;
-    headers['user-agent'] = UserAgent.getUserAgentValue(effective, false, asyncCall,
-      UserAgent.credentialTypeForAuthType(headers, authType, credential), providerName, snapshotPath);
+    const credentialType = UserAgent.credentialTypeForAuthType(headers, authType, credential);
+    if (endpointSource == null && productVersion == null) {
+      setUserAgent(UserAgent.getUserAgentValue(effective, false, asyncCall,
+        credentialType, providerName, snapshotPath));
+      return;
+    }
+    setUserAgent(UserAgent.getUserAgentValueWithMetadata(effective, false, asyncCall,
+      credentialType, snapshotPath, endpointSource, productVersion));
   }
 
   static credentialSnapshotType(credentialModel: any): string {
@@ -194,10 +286,23 @@ export default class UserAgent {
 
   static applyUserAgentForAuthTypeWithSnapshot(headers: { [key: string]: string }, userAgent: string,
     disableSdkUserAgentInsights?: boolean, asyncCall: string = 'u', authType?: string,
-    credentialType?: string, credentialPathValue?: string): void {
+    credentialType?: string, credentialPathValue?: string, endpointSource?: string, productVersion?: string): void {
     const legacy = disableSdkUserAgentInsights ? LegacyUtils.getUserAgent(userAgent) : '';
     UserAgent.applyUserAgent(headers, legacy, userAgent, disableSdkUserAgentInsights, asyncCall,
-      { type: credentialType }, authType, credentialPathValue);
+      { type: credentialType }, authType, credentialPathValue, endpointSource, productVersion);
+  }
+
+  /** Update only this SDK's phase2 endpoint field, leaving caller and other segments untouched. */
+  static applyUserAgentEndpointSource(headers: { [key: string]: string }, endpointSource: string): void {
+    if (!headers || ['p', 'l', 's', 'u'].indexOf(endpointSource) === -1) {
+      return;
+    }
+    for (const key of Object.keys(headers)) {
+      if (key.toLowerCase() === 'user-agent' && typeof headers[key] === 'string') {
+        headers[key] = headers[key].replace(
+          /(acua\/1\.0\.0 \((?:[^)]*?;)?)ep=[plsu](?=[;)])/, `$1ep=${endpointSource}`);
+      }
+    }
   }
 
   private static getUserAgentValueWithSnapshot(userAgent: string, disableSdkUserAgentInsights?: boolean,
@@ -262,7 +367,7 @@ export default class UserAgent {
    * Official keys whose values are single enum codes; unrepresentable text is
    * reported as the unknown code 'u'.
    */
-  private static readonly USER_AGENT_ENUM_FIELDS = ['sg', 'cs', 'cm', 'ac'];
+  private static readonly USER_AGENT_ENUM_FIELDS = ['sg', 'cs', 'cm', 'ac', 'ep'];
 
   /**
    * Report whether text can be written into a User-Agent segment: it must not

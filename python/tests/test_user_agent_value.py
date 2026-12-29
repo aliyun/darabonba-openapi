@@ -1,4 +1,5 @@
 import asyncio
+import importlib.util
 import os
 import unittest
 from unittest import mock
@@ -8,11 +9,12 @@ import httpretty
 from alibabacloud_tea_openapi.internal.useragent import Client as _UserAgent
 from alibabacloud_tea_openapi import __version__
 from alibabacloud_tea_openapi import models as open_api_models
-from alibabacloud_tea_openapi.client import Client
+from alibabacloud_tea_openapi.client import Client, _user_agent_metadata
 from alibabacloud_tea_openapi.utils import Utils
 from alibabacloud_tea_openapi.internal.useragent import (
     _OPENAPI_CORE_VERSION,
     _ACUA_PREFIX,
+    _ACUA_PHASE2_PREFIX,
     _official_user_agent_fields,
     _encode_user_agent_caller,
     _encode_user_agent_field_value,
@@ -31,11 +33,37 @@ BLOCK = " " + _ACUA_PREFIX + " (" + _format_user_agent_fields(_official_user_age
 # A direct-config AccessKey reports the path carried by the credential snapshot:
 # released credentials packages omit it and fall back to the actual type (u,a),
 # while snapshots that record caller parameters report p,a.
-BLOCK_WIRE_SNAPSHOT = {
-    DEFAULT + " " + _ACUA_PREFIX + " (" + _format_user_agent_fields(
-        _official_user_agent_fields("n", "access_key", None, path)) + ")"
-    for path in ("p,a", "u,a")
-}
+def _direct_wire_block(path):
+    fields = _official_user_agent_fields("n", "access_key", None, path)
+    fields["ep"] = "p"
+    fields["pv"] = "n"
+    return DEFAULT + " " + _ACUA_PHASE2_PREFIX + " (" + _format_user_agent_fields(fields) + ")"
+
+
+BLOCK_WIRE_SNAPSHOT = {_direct_wire_block(path) for path in ("p,a", "u,a")}
+
+
+class _UnmarkedClient(Client):
+    pass
+
+
+class _Phase2ProductClient(Client):
+    def __init__(self, config, resolved_endpoint=None, product_version="1.2.3"):
+        super().__init__(config)
+        if not self._endpoint and resolved_endpoint:
+            self._endpoint = resolved_endpoint
+        attribute_map = getattr(self, "_attribute_map", None)
+        if attribute_map is not None:
+            if attribute_map.key is None:
+                attribute_map.key = {}
+            attribute_map.key["productVersion"] = product_version
+            if config.endpoint:
+                endpoint_source = "p"
+            elif self._endpoint:
+                endpoint_source = "l"
+            else:
+                endpoint_source = "u"
+            attribute_map.key["endpointSource"] = endpoint_source
 
 
 class TestUserAgentValue(unittest.TestCase):
@@ -46,10 +74,45 @@ class TestUserAgentValue(unittest.TestCase):
         self.assertIn("d=openapi-core@" + __version__, out)
         self.assertNotIn("openapi-core@v", out)
 
+    def test_changing_only_package_release_updates_both_headers(self):
+        # Use a fresh module without disturbing other tests' imported clients.
+        spec = importlib.util.find_spec("alibabacloud_tea_openapi.internal.useragent")
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch("alibabacloud_tea_openapi.__version__", "0.9.87"):
+            spec.loader.exec_module(module)
+        legacy = module.Client.get_user_agent_value("", None)
+        product = module.Client.get_user_agent_value(
+            "", None, endpoint_source="p", product_version="1.2.3")
+        for header in (legacy, product):
+            self.assertEqual(header.count("d=openapi-core@0.9.87;"), 1)
+        self.assertNotIn(";pv=", legacy)
+        self.assertIn(";pv=1.2.3;", product)
+
     def test_default_path_includes_official_fields(self):
         self.assertEqual(_UserAgent.get_user_agent_value("", None), DEFAULT + BLOCK)
         self.assertEqual(_UserAgent.get_user_agent_value(None, None), DEFAULT + BLOCK)
         self.assertEqual(_UserAgent.get_user_agent_value(None, False), DEFAULT + BLOCK)
+
+    def test_phase2_metadata_is_optional_and_sorted(self):
+        out = _UserAgent.get_user_agent_value(
+            "", None, endpoint_source="l", product_version="1.2.3")
+        fields = _official_user_agent_fields()
+        fields["pv"] = "1.2.3"
+        fields["ep"] = "l"
+        self.assertEqual(
+            out,
+            DEFAULT + " " + _ACUA_PHASE2_PREFIX + " (" + _format_user_agent_fields(fields) + ")")
+        self.assertIn(";ep=l;", out)
+        self.assertIn(";pv=1.2.3;", out)
+        self.assertNotIn("f=", out)
+        self.assertEqual(_UserAgent.get_user_agent_value("", None), DEFAULT + BLOCK)
+
+    def test_phase2_omits_empty_product_version_and_normalizes_endpoint(self):
+        out = _UserAgent.get_user_agent_value(
+            "", None, endpoint_source="invalid", product_version="")
+        self.assertIn("acua/1.0.0", out)
+        self.assertIn(";ep=u;", out)
+        self.assertNotIn("pv=", out)
 
     def test_caller_content_escaped_in_acuc(self):
         out = _UserAgent.get_user_agent_value("team/blue (test);a=d", None)
@@ -164,13 +227,14 @@ class TestUserAgentFieldEncoding(unittest.TestCase):
             "cs": ("Cloud\tSSO", "cs=u"),
             "cm": ("1\n", "cm=u"),
             "ac": ("1\x7f", "ac=u"),
+            "ep": ("p\n", "ep=u"),
         }
         for key, (raw, expected) in cases.items():
             self.assertEqual(_format_user_agent_fields({key: raw}), expected, repr(raw))
 
 
 class TestUserAgentClientWire(unittest.TestCase):
-    def _run_rpc(self, config, auth_type="AK", headers=None):
+    def _run_rpc(self, config, auth_type="AK", headers=None, client_factory=None, endpoint_override=None):
         seen = {}
 
         def request_callback(request, uri, headers):
@@ -180,10 +244,10 @@ class TestUserAgentClientWire(unittest.TestCase):
 
         httpretty.register_uri(
             httpretty.POST, "http://test.aliyuncs.com/", body=request_callback)
-        client = Client(config)
+        client = (client_factory or Client)(config)
         client.do_rpcrequest(
             "TestAPI", "2022-06-01", "HTTP", "POST", auth_type, "json",
-            open_api_models.OpenApiRequest(headers=headers), RuntimeOptions())
+            open_api_models.OpenApiRequest(headers=headers, endpoint_override=endpoint_override), RuntimeOptions())
         return seen.get("user-agent")
 
     @httpretty.activate
@@ -251,6 +315,76 @@ class TestUserAgentClientWire(unittest.TestCase):
             user_agent="",
         )
         self.assertIn(self._run_rpc(config), BLOCK_WIRE_SNAPSHOT)
+
+    @httpretty.activate
+    def test_generated_product_release_and_explicit_endpoint(self):
+        config = Config(
+            access_key_id="ak",
+            access_key_secret="secret",
+            endpoint="test.aliyuncs.com",
+            protocol="HTTP",
+            user_agent="product-caller",
+        )
+        ua = self._run_rpc(config, client_factory=_Phase2ProductClient)
+        self.assertIn("acua/1.0.0", ua)
+        self.assertIn(";ac=n;", ua)
+        self.assertIn(";ep=p;", ua)
+        self.assertIn(";pv=1.2.3;", ua)
+        self.assertIn("acuc/0.1 (product-caller)", ua)
+        self.assertNotIn("f=", ua)
+
+    @httpretty.activate
+    def test_generated_product_uses_resolved_local_endpoint(self):
+        config = Config(
+            access_key_id="ak",
+            access_key_secret="secret",
+            endpoint="",
+            protocol="HTTP",
+            user_agent="",
+        )
+        ua = self._run_rpc(
+            config,
+            client_factory=lambda cfg: _Phase2ProductClient(cfg, "test.aliyuncs.com"))
+        self.assertIn(";ep=l;", ua)
+        self.assertIn(";pv=1.2.3;", ua)
+
+    @httpretty.activate
+    def test_unmarked_old_subclass_omits_version_and_reports_unknown_endpoint(self):
+        config = Config(
+            access_key_id="ak",
+            access_key_secret="secret",
+            endpoint="test.aliyuncs.com",
+            protocol="HTTP",
+            user_agent="",
+        )
+        ua = self._run_rpc(config, client_factory=_UnmarkedClient)
+        self.assertIn("acua/1.0.0", ua)
+        self.assertIn(";ep=u;", ua)
+        self.assertNotIn("pv=", ua)
+
+    @httpretty.activate
+    def test_request_endpoint_override_is_always_explicit(self):
+        config = Config(
+            access_key_id="ak",
+            access_key_secret="secret",
+            endpoint="",
+            protocol="HTTP",
+            user_agent="",
+        )
+        ua = self._run_rpc(
+            config, client_factory=_UnmarkedClient,
+            endpoint_override="test.aliyuncs.com")
+        self.assertIn(";ep=p;", ua)
+        self.assertNotIn("pv=", ua)
+
+    def test_direct_core_metadata_and_empty_endpoint(self):
+        client = Client(Config(endpoint=""))
+        self.assertEqual(("u", "n"), _user_agent_metadata(client, None))
+        client = Client(Config(endpoint="explicit.example"))
+        self.assertEqual(("p", "n"), _user_agent_metadata(client, None))
+        self.assertIsNotNone(client._attribute_map)
+        unmarked = _UnmarkedClient(Config(endpoint="explicit.example"))
+        self.assertEqual(("u", None), _user_agent_metadata(unmarked, None))
 
     @httpretty.activate
     def test_invalid_caller_is_discarded_but_request_still_sent(self):

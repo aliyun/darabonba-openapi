@@ -250,7 +250,8 @@ namespace OpenApiClientUnitTests
 
             var bare = new TestClient(new Config { Endpoint = "example.com" });
             Assert.True(string.IsNullOrEmpty(bare.EndpointSuffix));
-            Assert.Null(bare.BuildAttributeMap().Key);
+            Assert.NotNull(bare.BuildAttributeMap().Key);
+            Assert.Empty(bare.BuildAttributeMap().Key);
         }
     }
 }

@@ -77,6 +77,15 @@ namespace AlibabaCloud.OpenApiClient
                     Message = "'config' can not be unset",
                 };
             }
+            this._attributeMap = new AttributeMap
+            {
+                Key = new Dictionary<string, string>()
+            };
+            if (base.GetType() == typeof(Client))
+            {
+                this._attributeMap.Key["productVersion"] = "n";
+                this._attributeMap.Key["endpointSource"] = string.IsNullOrEmpty(config.Endpoint) ? "u" : "p";
+            }
             if ((!config.AccessKeyId.IsNull() && config.AccessKeyId != "") && (!config.AccessKeySecret.IsNull() && config.AccessKeySecret != ""))
             {
                 if (!config.SecurityToken.IsNull() && config.SecurityToken != "")
@@ -312,7 +321,7 @@ namespace AlibabaCloud.OpenApiClient
                     }
                     if (authType == "Anonymous")
                     {
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null, UserAgentEndpointSource(request), UserAgentProductVersion());
                     }
                     if (authType != "Anonymous")
                     {
@@ -331,7 +340,7 @@ namespace AlibabaCloud.OpenApiClient
                         }
                         string credentialType = credentialModel.Type;
                         string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath, UserAgentEndpointSource(request), UserAgentProductVersion());
                         if (credentialType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -663,7 +672,7 @@ namespace AlibabaCloud.OpenApiClient
                     }
                     if (authType == "Anonymous")
                     {
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null, UserAgentEndpointSource(request), UserAgentProductVersion());
                     }
                     if (authType != "Anonymous")
                     {
@@ -682,7 +691,7 @@ namespace AlibabaCloud.OpenApiClient
                         }
                         string credentialType = credentialModel.Type;
                         string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath, UserAgentEndpointSource(request), UserAgentProductVersion());
                         if (credentialType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -998,7 +1007,7 @@ namespace AlibabaCloud.OpenApiClient
                     }
                     if (authType == "Anonymous")
                     {
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null, UserAgentEndpointSource(request), UserAgentProductVersion());
                     }
                     if (authType != "Anonymous")
                     {
@@ -1017,7 +1026,7 @@ namespace AlibabaCloud.OpenApiClient
                         }
                         string credentialType = credentialModel.Type;
                         string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath, UserAgentEndpointSource(request), UserAgentProductVersion());
                         if (credentialType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -1330,7 +1339,7 @@ namespace AlibabaCloud.OpenApiClient
                     }
                     if (authType == "Anonymous")
                     {
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null, UserAgentEndpointSource(request), UserAgentProductVersion());
                     }
                     if (authType != "Anonymous")
                     {
@@ -1349,7 +1358,7 @@ namespace AlibabaCloud.OpenApiClient
                         }
                         string credentialType = credentialModel.Type;
                         string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath, UserAgentEndpointSource(request), UserAgentProductVersion());
                         if (credentialType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -1663,7 +1672,7 @@ namespace AlibabaCloud.OpenApiClient
                     }
                     if (authType == "Anonymous")
                     {
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null, UserAgentEndpointSource(request), UserAgentProductVersion());
                     }
                     if (authType != "Anonymous")
                     {
@@ -1682,7 +1691,7 @@ namespace AlibabaCloud.OpenApiClient
                         }
                         string credentialType = credentialModel.Type;
                         string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath, UserAgentEndpointSource(request), UserAgentProductVersion());
                         if (credentialType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -1995,7 +2004,7 @@ namespace AlibabaCloud.OpenApiClient
                     }
                     if (authType == "Anonymous")
                     {
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, null, null, UserAgentEndpointSource(request), UserAgentProductVersion());
                     }
                     if (authType != "Anonymous")
                     {
@@ -2014,7 +2023,7 @@ namespace AlibabaCloud.OpenApiClient
                         }
                         string credentialType = credentialModel.Type;
                         string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, credentialType, credentialPath, UserAgentEndpointSource(request), UserAgentProductVersion());
                         if (credentialType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -2359,7 +2368,7 @@ namespace AlibabaCloud.OpenApiClient
                     request_.Headers["x-acs-content-sha256"] = Darabonba.Utils.BytesUtils.ToHex(hashedRequestPayload);
                     if (params_.AuthType == "Anonymous")
                     {
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", params_.AuthType, null, null);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", params_.AuthType, null, null, UserAgentEndpointSource(request), UserAgentProductVersion());
                     }
                     if (params_.AuthType != "Anonymous")
                     {
@@ -2378,7 +2387,7 @@ namespace AlibabaCloud.OpenApiClient
                         }
                         string authType = credentialModel.Type;
                         string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, authType, credentialPath);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, authType, credentialPath, UserAgentEndpointSource(request), UserAgentProductVersion());
                         if (authType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -2741,7 +2750,7 @@ namespace AlibabaCloud.OpenApiClient
                     request_.Headers["x-acs-content-sha256"] = Darabonba.Utils.BytesUtils.ToHex(hashedRequestPayload);
                     if (params_.AuthType == "Anonymous")
                     {
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", params_.AuthType, null, null);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", params_.AuthType, null, null, UserAgentEndpointSource(request), UserAgentProductVersion());
                     }
                     if (params_.AuthType != "Anonymous")
                     {
@@ -2760,7 +2769,7 @@ namespace AlibabaCloud.OpenApiClient
                         }
                         string authType = credentialModel.Type;
                         string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
-                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, authType, credentialPath);
+                        UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, authType, credentialPath, UserAgentEndpointSource(request), UserAgentProductVersion());
                         if (authType == "bearer")
                         {
                             string bearerToken = credentialModel.BearerToken;
@@ -3053,8 +3062,13 @@ namespace AlibabaCloud.OpenApiClient
                     CredentialClient uaCredential = UseragentClient.CredentialSnapshot(_credential, params_.AuthType, out uaModel);
                     var uaHeaders = Darabonba.Utils.ConverterUtils.Merge<string>(globalHeaders,
                         extendsHeaders, request.Headers, headers);
-                    UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(uaHeaders, _userAgent, _disableSdkUserAgentInsights,
-                        "a", params_.AuthType, UseragentClient.CredentialSnapshotType(uaModel), UseragentClient.CredentialModelPath(uaModel));
+                    string endpointSource = UserAgentEndpointSource(request);
+                    string productVersion = UserAgentProductVersion();
+                    UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(uaHeaders,
+                        _userAgent, _disableSdkUserAgentInsights, "a", params_.AuthType,
+                        UseragentClient.CredentialSnapshotType(uaModel), UseragentClient.CredentialModelPath(uaModel),
+                        endpointSource, productVersion);
+                    string sdkUserAgentSnapshot = uaHeaders.Get("user-agent");
                     InterceptorContext.InterceptorContextRequest requestContext = new InterceptorContext.InterceptorContextRequest
                     {
                         Headers = uaHeaders,
@@ -3080,7 +3094,7 @@ namespace AlibabaCloud.OpenApiClient
                         Credential = uaCredential,
                         SignatureVersion = _signatureVersion,
                         SignatureAlgorithm = _signatureAlgorithm,
-                        UserAgent = uaHeaders["user-agent"],
+                        UserAgent = uaHeaders.Get("user-agent"),
                     };
                     InterceptorContext.InterceptorContextConfiguration configurationContext = new InterceptorContext.InterceptorContextConfiguration
                     {
@@ -3092,16 +3106,90 @@ namespace AlibabaCloud.OpenApiClient
                         Network = _network,
                         Suffix = _suffix,
                     };
+                    string requestEndpoint = configurationContext.Endpoint;
                     InterceptorContext interceptorContext = new InterceptorContext
                     {
                         Request = requestContext,
                         Configuration = configurationContext,
                     };
-                    AttributeMap attributeMap = AttributeMapWithEndpointSuffix();
+                    AttributeMap sharedAttributeMap = AttributeMapForRequest();
+                    AttributeMap originalAttributeMap;
+                    AttributeMap attributeMap;
+                    IsolateAttributeMap(sharedAttributeMap, out originalAttributeMap, out attributeMap);
+                    string requestSuffix;
+                    if (!string.IsNullOrEmpty(_endpointSuffix) &&
+                        (!attributeMap.Key.TryGetValue("endpointSuffix", out requestSuffix) || string.IsNullOrWhiteSpace(requestSuffix)))
+                    {
+                        originalAttributeMap.Key["endpointSuffix"] = _endpointSuffix;
+                        attributeMap.Key["endpointSuffix"] = _endpointSuffix;
+                    }
+                    attributeMap.Key.Remove("endpointSource");
+                    Action restoreEndpointSource = () =>
+                    {
+                        MergeAttributeMap(sharedAttributeMap, originalAttributeMap, attributeMap);
+                        // A later completion must diff only changes made after this merge.
+                        originalAttributeMap = CopyAttributeMap(attributeMap);
+                    };
                     // 1. spi.modifyConfiguration(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-                    this._spi.ModifyConfiguration(interceptorContext, attributeMap);
+                    try
+                    {
+                        this._spi.ModifyConfiguration(interceptorContext, attributeMap);
+                    }
+                    catch
+                    {
+                        restoreEndpointSource();
+                        throw;
+                    }
+                    endpointSource = UserAgentEndpointSourceForSpi(request, attributeMap, requestEndpoint,
+                        interceptorContext.Configuration.Endpoint, endpointSource);
+                    string configuredUserAgent = null;
+                    bool sdkUserAgentOwned = false;
+                    if (interceptorContext.Request.Headers != null)
+                    {
+                        if (RequestHeader(interceptorContext.Request.Headers, "user-agent") == null)
+                        {
+                            if (interceptorContext.Request.UserAgent != null && interceptorContext.Request.UserAgent != sdkUserAgentSnapshot)
+                            {
+                                configuredUserAgent = interceptorContext.Request.UserAgent;
+                            }
+                            else
+                            {
+                                UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(interceptorContext.Request.Headers,
+                                    _userAgent, _disableSdkUserAgentInsights, "a", params_.AuthType,
+                                    UseragentClient.CredentialSnapshotType(uaModel), UseragentClient.CredentialModelPath(uaModel),
+                                    endpointSource, productVersion);
+                                interceptorContext.Request.UserAgent = RequestHeader(interceptorContext.Request.Headers, "user-agent");
+                                configuredUserAgent = interceptorContext.Request.UserAgent;
+                                sdkUserAgentOwned = _disableSdkUserAgentInsights != true;
+                            }
+                        }
+                        else if (_disableSdkUserAgentInsights != true && UserAgentMatchesSnapshot(interceptorContext.Request.Headers, sdkUserAgentSnapshot))
+                        {
+                            ApplyUserAgentEndpointSource(interceptorContext.Request, sdkUserAgentSnapshot, endpointSource);
+                            configuredUserAgent = RequestHeader(interceptorContext.Request.Headers, "user-agent");
+                            sdkUserAgentOwned = _disableSdkUserAgentInsights != true;
+                        }
+                    }
+                    string configuredEndpoint = interceptorContext.Configuration.Endpoint;
                     // 2. spi.modifyRequest(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-                    this._spi.ModifyRequest(interceptorContext, attributeMap);
+                    try
+                    {
+                        this._spi.ModifyRequest(interceptorContext, attributeMap);
+                    }
+                    catch
+                    {
+                        restoreEndpointSource();
+                        throw;
+                    }
+                    string finalHost = RequestHost(interceptorContext.Request.Headers);
+                    if (sdkUserAgentOwned && finalHost != null && !EndpointAuthorityEqual(finalHost, configuredEndpoint))
+                    {
+                        ApplyUserAgentEndpointSource(interceptorContext.Request, configuredUserAgent, "u");
+                    }
+                    string responseEndpointSource;
+                    attributeMap.Key = attributeMap.Key ?? new Dictionary<string, string>();
+                    bool hadResponseEndpointSource = attributeMap.Key.TryGetValue("endpointSource", out responseEndpointSource);
+                    restoreEndpointSource();
                     request_.Protocol = interceptorContext.Request.Protocol;
                     request_.Method = interceptorContext.Request.Method;
                     request_.Pathname = interceptorContext.Request.Pathname;
@@ -3120,7 +3208,22 @@ namespace AlibabaCloud.OpenApiClient
                     };
                     interceptorContext.Response = responseContext;
                     // 3. spi.modifyResponse(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-                    this._spi.ModifyResponse(interceptorContext, attributeMap);
+                    if (hadResponseEndpointSource)
+                    {
+                        attributeMap.Key["endpointSource"] = responseEndpointSource;
+                    }
+                    else
+                    {
+                        attributeMap.Key.Remove("endpointSource");
+                    }
+                    try
+                    {
+                        this._spi.ModifyResponse(interceptorContext, attributeMap);
+                    }
+                    finally
+                    {
+                        restoreEndpointSource();
+                    }
                     return new Dictionary<string, object>
                     {
                         {"headers", interceptorContext.Response.Headers},
@@ -3257,8 +3360,13 @@ namespace AlibabaCloud.OpenApiClient
                     CredentialClient uaCredential = UseragentClient.CredentialSnapshot(_credential, params_.AuthType, out uaModel);
                     var uaHeaders = Darabonba.Utils.ConverterUtils.Merge<string>(globalHeaders,
                         extendsHeaders, request.Headers, headers);
-                    UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(uaHeaders, _userAgent, _disableSdkUserAgentInsights,
-                        "a", params_.AuthType, UseragentClient.CredentialSnapshotType(uaModel), UseragentClient.CredentialModelPath(uaModel));
+                    string endpointSource = UserAgentEndpointSource(request);
+                    string productVersion = UserAgentProductVersion();
+                    UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(uaHeaders,
+                        _userAgent, _disableSdkUserAgentInsights, "a", params_.AuthType,
+                        UseragentClient.CredentialSnapshotType(uaModel), UseragentClient.CredentialModelPath(uaModel),
+                        endpointSource, productVersion);
+                    string sdkUserAgentSnapshot = uaHeaders.Get("user-agent");
                     InterceptorContext.InterceptorContextRequest requestContext = new InterceptorContext.InterceptorContextRequest
                     {
                         Headers = uaHeaders,
@@ -3284,7 +3392,7 @@ namespace AlibabaCloud.OpenApiClient
                         Credential = uaCredential,
                         SignatureVersion = _signatureVersion,
                         SignatureAlgorithm = _signatureAlgorithm,
-                        UserAgent = uaHeaders["user-agent"],
+                        UserAgent = uaHeaders.Get("user-agent"),
                     };
                     InterceptorContext.InterceptorContextConfiguration configurationContext = new InterceptorContext.InterceptorContextConfiguration
                     {
@@ -3296,16 +3404,90 @@ namespace AlibabaCloud.OpenApiClient
                         Network = _network,
                         Suffix = _suffix,
                     };
+                    string requestEndpoint = configurationContext.Endpoint;
                     InterceptorContext interceptorContext = new InterceptorContext
                     {
                         Request = requestContext,
                         Configuration = configurationContext,
                     };
-                    AttributeMap attributeMap = AttributeMapWithEndpointSuffix();
+                    AttributeMap sharedAttributeMap = AttributeMapForRequest();
+                    AttributeMap originalAttributeMap;
+                    AttributeMap attributeMap;
+                    IsolateAttributeMap(sharedAttributeMap, out originalAttributeMap, out attributeMap);
+                    string requestSuffix;
+                    if (!string.IsNullOrEmpty(_endpointSuffix) &&
+                        (!attributeMap.Key.TryGetValue("endpointSuffix", out requestSuffix) || string.IsNullOrWhiteSpace(requestSuffix)))
+                    {
+                        originalAttributeMap.Key["endpointSuffix"] = _endpointSuffix;
+                        attributeMap.Key["endpointSuffix"] = _endpointSuffix;
+                    }
+                    attributeMap.Key.Remove("endpointSource");
+                    Action restoreEndpointSource = () =>
+                    {
+                        MergeAttributeMap(sharedAttributeMap, originalAttributeMap, attributeMap);
+                        // A later completion must diff only changes made after this merge.
+                        originalAttributeMap = CopyAttributeMap(attributeMap);
+                    };
                     // 1. spi.modifyConfiguration(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-                    await this._spi.ModifyConfigurationAsync(interceptorContext, attributeMap);
+                    try
+                    {
+                        await this._spi.ModifyConfigurationAsync(interceptorContext, attributeMap);
+                    }
+                    catch
+                    {
+                        restoreEndpointSource();
+                        throw;
+                    }
+                    endpointSource = UserAgentEndpointSourceForSpi(request, attributeMap, requestEndpoint,
+                        interceptorContext.Configuration.Endpoint, endpointSource);
+                    string configuredUserAgent = null;
+                    bool sdkUserAgentOwned = false;
+                    if (interceptorContext.Request.Headers != null)
+                    {
+                        if (RequestHeader(interceptorContext.Request.Headers, "user-agent") == null)
+                        {
+                            if (interceptorContext.Request.UserAgent != null && interceptorContext.Request.UserAgent != sdkUserAgentSnapshot)
+                            {
+                                configuredUserAgent = interceptorContext.Request.UserAgent;
+                            }
+                            else
+                            {
+                                UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(interceptorContext.Request.Headers,
+                                    _userAgent, _disableSdkUserAgentInsights, "a", params_.AuthType,
+                                    UseragentClient.CredentialSnapshotType(uaModel), UseragentClient.CredentialModelPath(uaModel),
+                                    endpointSource, productVersion);
+                                interceptorContext.Request.UserAgent = RequestHeader(interceptorContext.Request.Headers, "user-agent");
+                                configuredUserAgent = interceptorContext.Request.UserAgent;
+                                sdkUserAgentOwned = _disableSdkUserAgentInsights != true;
+                            }
+                        }
+                        else if (_disableSdkUserAgentInsights != true && UserAgentMatchesSnapshot(interceptorContext.Request.Headers, sdkUserAgentSnapshot))
+                        {
+                            ApplyUserAgentEndpointSource(interceptorContext.Request, sdkUserAgentSnapshot, endpointSource);
+                            configuredUserAgent = RequestHeader(interceptorContext.Request.Headers, "user-agent");
+                            sdkUserAgentOwned = _disableSdkUserAgentInsights != true;
+                        }
+                    }
+                    string configuredEndpoint = interceptorContext.Configuration.Endpoint;
                     // 2. spi.modifyRequest(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-                    await this._spi.ModifyRequestAsync(interceptorContext, attributeMap);
+                    try
+                    {
+                        await this._spi.ModifyRequestAsync(interceptorContext, attributeMap);
+                    }
+                    catch
+                    {
+                        restoreEndpointSource();
+                        throw;
+                    }
+                    string finalHost = RequestHost(interceptorContext.Request.Headers);
+                    if (sdkUserAgentOwned && finalHost != null && !EndpointAuthorityEqual(finalHost, configuredEndpoint))
+                    {
+                        ApplyUserAgentEndpointSource(interceptorContext.Request, configuredUserAgent, "u");
+                    }
+                    string responseEndpointSource;
+                    attributeMap.Key = attributeMap.Key ?? new Dictionary<string, string>();
+                    bool hadResponseEndpointSource = attributeMap.Key.TryGetValue("endpointSource", out responseEndpointSource);
+                    restoreEndpointSource();
                     request_.Protocol = interceptorContext.Request.Protocol;
                     request_.Method = interceptorContext.Request.Method;
                     request_.Pathname = interceptorContext.Request.Pathname;
@@ -3324,7 +3506,22 @@ namespace AlibabaCloud.OpenApiClient
                     };
                     interceptorContext.Response = responseContext;
                     // 3. spi.modifyResponse(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-                    await this._spi.ModifyResponseAsync(interceptorContext, attributeMap);
+                    if (hadResponseEndpointSource)
+                    {
+                        attributeMap.Key["endpointSource"] = responseEndpointSource;
+                    }
+                    else
+                    {
+                        attributeMap.Key.Remove("endpointSource");
+                    }
+                    try
+                    {
+                        await this._spi.ModifyResponseAsync(interceptorContext, attributeMap);
+                    }
+                    finally
+                    {
+                        restoreEndpointSource();
+                    }
                     return new Dictionary<string, object>
                     {
                         {"headers", interceptorContext.Response.Headers},
@@ -3476,7 +3673,7 @@ namespace AlibabaCloud.OpenApiClient
             request_.Headers["x-acs-content-sha256"] = Darabonba.Utils.BytesUtils.ToHex(hashedRequestPayload);
             if (params_.AuthType == "Anonymous")
             {
-                UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", params_.AuthType, null, null);
+                UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", params_.AuthType, null, null, UserAgentEndpointSource(request), UserAgentProductVersion());
             }
             if (params_.AuthType != "Anonymous")
             {
@@ -3487,7 +3684,7 @@ namespace AlibabaCloud.OpenApiClient
                 }
                 string authType = credentialModel.Type;
                 string credentialPath = UseragentClient.CredentialPathOf(credentialModel);
-                UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, authType, credentialPath);
+                UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.Headers, _userAgent, _disableSdkUserAgentInsights, "a", authType, authType, credentialPath, UserAgentEndpointSource(request), UserAgentProductVersion());
                 if (authType == "bearer")
                 {
                     string bearerToken = credentialModel.BearerToken;
@@ -3645,7 +3842,7 @@ namespace AlibabaCloud.OpenApiClient
                     {
                         {"host", urlHost},
                         {"date", Utils.GetDateUTCString()},
-                        {"user-agent", UseragentClient.GetUserAgentValue(_userAgent, _disableSdkUserAgentInsights, "a", null, null)},
+                        {"user-agent", UseragentClient.GetUserAgentValueWithMetadata(_userAgent, _disableSdkUserAgentInsights, "a", null, null, "p", UserAgentProductVersion())},
                         {"content-type", "multipart/form-data; boundary=" + boundary},
                     };
                     request_.Body = Darabonba.Utils.FormUtils.ToFileForm(form, boundary);
@@ -3790,7 +3987,7 @@ namespace AlibabaCloud.OpenApiClient
                     {
                         {"host", urlHost},
                         {"date", Utils.GetDateUTCString()},
-                        {"user-agent", UseragentClient.GetUserAgentValue(_userAgent, _disableSdkUserAgentInsights, "a", null, null)},
+                        {"user-agent", UseragentClient.GetUserAgentValueWithMetadata(_userAgent, _disableSdkUserAgentInsights, "a", null, null, "p", UserAgentProductVersion())},
                         {"content-type", "multipart/form-data; boundary=" + boundary},
                     };
                     request_.Body = Darabonba.Utils.FormUtils.ToFileForm(form, boundary);
@@ -3921,6 +4118,235 @@ namespace AlibabaCloud.OpenApiClient
             {
                 return await ExecuteAsync(params_, request, runtime);
             }
+        }
+
+        private string UserAgentEndpointSource(OpenApiRequest request)
+        {
+            if (request != null && !string.IsNullOrEmpty(request.EndpointOverride))
+            {
+                return "p";
+            }
+            lock (AttributeMapMergeLock)
+            {
+                string endpointSource = "u";
+                if (!_attributeMap.IsNull() && _attributeMap.Key != null)
+                {
+                    string source;
+                    if (_attributeMap.Key.TryGetValue("endpointSource", out source) &&
+                        (source == "p" || source == "l" || source == "s" || source == "u"))
+                    {
+                        endpointSource = source;
+                    }
+                }
+                if (endpointSource == "u" && string.IsNullOrEmpty(_endpoint) &&
+                    (!string.IsNullOrEmpty(_productId) || !string.IsNullOrEmpty(_endpointRule) || (_endpointMap != null && _endpointMap.Count > 0)))
+                {
+                    // POP resolves productId/endpointRule/endpointMap locally.
+                    return "l";
+                }
+                return endpointSource;
+            }
+        }
+
+        private string UserAgentProductVersion()
+        {
+            lock (AttributeMapMergeLock)
+            {
+                if (!_attributeMap.IsNull() && _attributeMap.Key != null)
+                {
+                    string productVersion;
+                    if (_attributeMap.Key.TryGetValue("productVersion", out productVersion) && !string.IsNullOrEmpty(productVersion))
+                    {
+                        return productVersion;
+                    }
+                }
+                return null;
+            }
+        }
+
+        private static readonly object AttributeMapMergeLock = new object();
+
+        private static AttributeMap CopyAttributeMap(AttributeMap source)
+        {
+            return new AttributeMap
+            {
+                Key = source.Key == null ? new Dictionary<string, string>() : new Dictionary<string, string>(source.Key),
+                Attributes = source.Attributes == null ? new Dictionary<string, object>() : new Dictionary<string, object>(source.Attributes)
+            };
+        }
+
+        private static void IsolateAttributeMap(AttributeMap source, out AttributeMap before, out AttributeMap request)
+        {
+            lock (AttributeMapMergeLock)
+            {
+                before = CopyAttributeMap(source);
+                request = CopyAttributeMap(source);
+            }
+        }
+
+        private static void MergeAttributeMap(AttributeMap source, AttributeMap before, AttributeMap request)
+        {
+            lock (AttributeMapMergeLock)
+            {
+                source.Key = source.Key ?? new Dictionary<string, string>();
+                var beforeKeys = before.Key ?? new Dictionary<string, string>();
+                var requestKeys = request.Key ?? new Dictionary<string, string>();
+                foreach (var key in beforeKeys.Keys)
+                {
+                    if (key != "endpointSource" && !requestKeys.ContainsKey(key))
+                    {
+                        source.Key.Remove(key);
+                    }
+                }
+                foreach (var pair in requestKeys)
+                {
+                    string beforeValue;
+                    if (pair.Key != "endpointSource" &&
+                        (!beforeKeys.TryGetValue(pair.Key, out beforeValue) || pair.Value != beforeValue))
+                    {
+                        source.Key[pair.Key] = pair.Value;
+                    }
+                }
+                var beforeAttributes = before.Attributes ?? new Dictionary<string, object>();
+                var requestAttributes = request.Attributes ?? new Dictionary<string, object>();
+                if (source.Attributes != null || requestAttributes.Count > 0)
+                {
+                    source.Attributes = source.Attributes ?? new Dictionary<string, object>();
+                    foreach (var key in beforeAttributes.Keys)
+                    {
+                        if (!requestAttributes.ContainsKey(key))
+                        {
+                            source.Attributes.Remove(key);
+                        }
+                    }
+                    foreach (var pair in requestAttributes)
+                    {
+                        object beforeValue;
+                        if (!beforeAttributes.TryGetValue(pair.Key, out beforeValue) || !object.Equals(pair.Value, beforeValue))
+                        {
+                            source.Attributes[pair.Key] = pair.Value;
+                        }
+                    }
+                }
+            }
+        }
+
+        private AttributeMap AttributeMapForRequest()
+        {
+            // Only endpointSource is request-scoped. The original maps are passed
+            // to every SPI callback so unrelated state keeps its old lifetime.
+            return _attributeMap.IsNull() ? new AttributeMap() : _attributeMap;
+        }
+
+        private static string RequestHeader(IDictionary<string, string> headers, string name)
+        {
+            if (headers == null)
+            {
+                return null;
+            }
+            foreach (var pair in headers)
+            {
+                if (pair.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return pair.Value;
+                }
+            }
+            return null;
+        }
+
+        private static string RequestHost(IDictionary<string, string> headers)
+        {
+            if (headers == null)
+            {
+                return null;
+            }
+            string host;
+            return headers.TryGetValue("host", out host) ? host : null;
+        }
+
+        private static bool UserAgentMatchesSnapshot(IDictionary<string, string> headers, string expected)
+        {
+            if (headers == null || expected == null)
+            {
+                return false;
+            }
+            bool matched = false;
+            foreach (var pair in headers)
+            {
+                if (pair.Key.Equals("user-agent", StringComparison.OrdinalIgnoreCase))
+                {
+                    matched = true;
+                    if (pair.Value != expected)
+                    {
+                        return false;
+                    }
+                }
+            }
+            return matched;
+        }
+
+        private static string CanonicalEndpointAuthority(string authority)
+        {
+            string value = (authority ?? string.Empty).Trim().ToLowerInvariant();
+            string host = value;
+            string port = string.Empty;
+            if (value.StartsWith("[", StringComparison.Ordinal))
+            {
+                int closing = value.IndexOf(']');
+                if (closing >= 0)
+                {
+                    host = value.Substring(0, closing + 1);
+                    port = value.Substring(closing + 1);
+                }
+            }
+            else
+            {
+                int colon = value.LastIndexOf(':');
+                if (colon >= 0 && value.IndexOf(':') == colon)
+                {
+                    host = value.Substring(0, colon);
+                    port = value.Substring(colon);
+                }
+            }
+            return host.TrimEnd('.') + port;
+        }
+
+        private static bool EndpointAuthorityEqual(string left, string right)
+        {
+            return CanonicalEndpointAuthority(left) == CanonicalEndpointAuthority(right);
+        }
+
+        private static void ApplyUserAgentEndpointSource(InterceptorContext.InterceptorContextRequest request,
+            string expected, string endpointSource)
+        {
+            if (request == null || !UserAgentMatchesSnapshot(request.Headers, expected))
+            {
+                return;
+            }
+            UseragentClient.ApplyUserAgentEndpointSource(request.Headers, endpointSource);
+            if (request.UserAgent == expected)
+            {
+                request.UserAgent = RequestHeader(request.Headers, "user-agent");
+            }
+        }
+
+        private string UserAgentEndpointSourceForSpi(OpenApiRequest request, AttributeMap attributeMap,
+            string requestEndpoint, string finalEndpoint, string initialEndpointSource)
+        {
+            string endpointSource = initialEndpointSource;
+            bool hasSpiSource = !attributeMap.IsNull() && attributeMap.Key != null && attributeMap.Key.ContainsKey("endpointSource");
+            string source = hasSpiSource ? attributeMap.Key["endpointSource"] : null;
+            if (!EndpointAuthorityEqual(finalEndpoint, requestEndpoint))
+            {
+                endpointSource = source == "p" || source == "l" || source == "s" || source == "u" ? source :
+                    endpointSource == "l" && string.IsNullOrEmpty(_endpoint) &&
+                    (!string.IsNullOrEmpty(_productId) || !string.IsNullOrEmpty(_endpointRule) || (_endpointMap != null && _endpointMap.Count > 0)) ? "l" : "u";
+            }
+            else if (hasSpiSource && (request == null || string.IsNullOrEmpty(request.EndpointOverride)))
+            {
+                endpointSource = source == "p" || source == "l" || source == "s" || source == "u" ? source : "u";
+            }
+            return endpointSource;
         }
 
         private string EndpointForRequest(OpenApiRequest request)

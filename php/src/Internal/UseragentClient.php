@@ -2,38 +2,86 @@
 
 namespace Darabonba\OpenApi\Internal;
 
+use Darabonba\GatewaySpi\Models\AttributeMap;
 use Darabonba\OpenApi\Utils;
 
 /** @internal */
 final class UseragentClient
 {
-  /** Latest released version of this OpenAPI core package, for the "d" field. */
-  const OPENAPI_CORE_VERSION = '1.0.13';
+  /** Fallback for source checkouts without a verifiable Composer release. */
+  const OPENAPI_CORE_VERSION = 'u';
 
   /**
-   * Resolve the installed package release from Composer metadata so a packaged
-   * SDK reports its real version instead of the hard-coded fallback. Composer 1
-   * has no InstalledVersions class, so its installed.json is read directly;
-   * only a source checkout without any installed metadata keeps the fallback.
+   * Copy request-scoped SPI state without sharing its key or attributes
+   * containers. PHP arrays use copy-on-write; null remains distinct from [].
    */
+  static public function copyAttributeMap($source)
+  {
+    $copy = new AttributeMap([]);
+    $copy->key = is_null($source->key) ? null : $source->key;
+    $copy->attributes = is_null($source->attributes) ? null : $source->attributes;
+    return $copy;
+  }
+
+  /** Merge non-UA SPI changes while keeping endpointSource request-scoped. */
+  static public function mergeAttributeMap($source, $before, $request)
+  {
+    if (!is_array($source->key)) {
+      $source->key = [];
+    }
+    $beforeKey = is_array($before->key) ? $before->key : [];
+    $requestKey = is_array($request->key) ? $request->key : [];
+    foreach ($beforeKey as $key => $value) {
+      if ($key !== 'endpointSource' && !array_key_exists($key, $requestKey)) {
+        unset($source->key[$key]);
+      }
+    }
+    foreach ($requestKey as $key => $value) {
+      if ($key !== 'endpointSource' &&
+          (!array_key_exists($key, $beforeKey) || $value !== $beforeKey[$key])) {
+        $source->key[$key] = $value;
+      }
+    }
+    if (!is_null($source->attributes) || !is_null($request->attributes)) {
+      $source->attributes = is_null($source->attributes) ? [] : $source->attributes;
+      $beforeAttributes = is_array($before->attributes) ? $before->attributes : [];
+      $requestAttributes = is_array($request->attributes) ? $request->attributes : [];
+      foreach ($beforeAttributes as $key => $value) {
+        if (!array_key_exists($key, $requestAttributes)) {
+          unset($source->attributes[$key]);
+        }
+      }
+      foreach ($requestAttributes as $key => $value) {
+        if (!array_key_exists($key, $beforeAttributes) || $value !== $beforeAttributes[$key]) {
+          $source->attributes[$key] = $value;
+        }
+      }
+    }
+  }
+
+  private static function releaseVersion($version)
+  {
+    if (!is_string($version)) {
+      return null;
+    }
+    $version = preg_replace('/^v/', '', trim($version));
+    if (strpos($version, '+no-version-set') !== false || substr($version, -4) === '-dev') {
+      return null;
+    }
+    return preg_match('/^[0-9]+(?:\.[0-9]+)*(?:-[0-9a-zA-Z.-]+)?(?:\+[0-9a-zA-Z.-]+)?$/D', $version) ? $version : null;
+  }
+
   private static function openApiCoreVersion()
   {
     if (class_exists('Composer\\InstalledVersions') &&
         \Composer\InstalledVersions::isInstalled('alibabacloud/openapi-core')) {
-      $version = \Composer\InstalledVersions::getPrettyVersion('alibabacloud/openapi-core');
-      if ($version !== null && strpos($version, 'dev-') !== 0 &&
-          strpos($version, '+no-version-set') === false) {
-        $version = ltrim($version, 'v');
-        if ($version !== '') {
-          return $version;
-        }
+      $version = self::releaseVersion(\Composer\InstalledVersions::getPrettyVersion('alibabacloud/openapi-core'));
+      if ($version !== null) {
+        return $version;
       }
     }
     $installed = self::openApiCoreVersionFromInstalledJson();
-    if ($installed !== null) {
-      return $installed;
-    }
-    return self::OPENAPI_CORE_VERSION;
+    return $installed === null ? self::OPENAPI_CORE_VERSION : $installed;
   }
 
   /**
@@ -44,9 +92,9 @@ final class UseragentClient
   {
     $sourceDirectory = dirname(__DIR__);
     $candidates = [
-      getcwd() . '/vendor/composer/installed.json',
+      dirname(dirname(dirname($sourceDirectory))) . '/composer/installed.json',
       dirname($sourceDirectory) . '/vendor/composer/installed.json',
-      dirname(dirname(dirname($sourceDirectory))) . '/vendor/composer/installed.json',
+      getcwd() . '/vendor/composer/installed.json',
     ];
     foreach ($candidates as $file) {
       if (!is_file($file) || !is_readable($file)) {
@@ -80,16 +128,9 @@ final class UseragentClient
       }
       $version = isset($package['pretty_version']) ? $package['pretty_version'] :
         (isset($package['version']) ? $package['version'] : null);
-      if (!is_string($version)) {
-        continue;
-      }
-      $version = ltrim(trim($version), 'v');
-      if ($version === '' || strpos($version, 'dev-') === 0 ||
-          strpos($version, '+no-version-set') !== false) {
-        continue;
-      }
-      if (preg_match('/^[0-9]+(\\.[0-9]+)*$/', $version)) {
-        return $version;
+      $release = self::releaseVersion($version);
+      if ($release !== null) {
+        return $release;
       }
     }
     return null;
@@ -99,6 +140,8 @@ final class UseragentClient
    * Official insights fields this SDK can confirm on its own.
    */
   const ACUA_PREFIX = 'acua/0.5.0';
+
+  const ACUA_PHASE2_PREFIX = 'acua/1.0.0';
 
   const ACUC_PREFIX = 'acuc/0.1';
 
@@ -224,16 +267,25 @@ final class UseragentClient
    * @return string
    */
   static public function getUserAgentValue($userAgent, $disableSdkUserAgentInsights = null,
-    $asyncCall = 'u', $credentialType = null, $providerName = null, $credentialPath = null)
+    $asyncCall = 'u', $credentialType = null, $providerName = null, $credentialPath = null,
+    $endpointSource = null, $productVersion = null)
   {
     if ($disableSdkUserAgentInsights) {
       return Utils::getUserAgent($userAgent);
     }
     $officialFields = self::officialUserAgentFields($asyncCall, $credentialType, $providerName, $credentialPath);
+    $prefix = self::ACUA_PREFIX;
+    if ($endpointSource !== null || $productVersion !== null) {
+      $officialFields['ep'] = in_array($endpointSource, ['p', 'l', 's', 'u'], true) ? $endpointSource : 'u';
+      if (!empty($productVersion)) {
+        $officialFields['pv'] = $productVersion;
+      }
+      $prefix = self::ACUA_PHASE2_PREFIX;
+    }
     $result = Utils::getUserAgent(null);
     $fields = self::formatUserAgentFields($officialFields);
     if ($fields !== '') {
-      $result .= ' ' . self::ACUA_PREFIX . ' (' . $fields . ')';
+      $result .= ' ' . $prefix . ' (' . $fields . ')';
     }
     if (!empty($userAgent) && self::isValidUserAgentText($userAgent)) {
       $result .= ' ' . self::ACUC_PREFIX . ' (' . self::encodeUserAgentCaller($userAgent) . ')';
@@ -294,12 +346,26 @@ final class UseragentClient
   }
 
   static public function applyUserAgentForAuthTypeWithSnapshot(&$headers, $userAgent,
-    $disableSdkUserAgentInsights, $asyncCall, $authType, $credentialType = null, $credentialPath = null)
+    $disableSdkUserAgentInsights, $asyncCall, $authType, $credentialType = null, $credentialPath = null,
+    $endpointSource = null, $productVersion = null)
   {
     $legacy = $disableSdkUserAgentInsights ? Utils::getUserAgent($userAgent) : null;
     self::applyUserAgent($headers, $legacy, $userAgent, $disableSdkUserAgentInsights, $asyncCall,
       self::credentialTypeForAuthType($headers, $authType, $credentialType),
-      $authType === 'Anonymous' ? null : $credentialPath);
+      $authType === 'Anonymous' ? null : $credentialPath, $endpointSource, $productVersion);
+  }
+
+  static public function applyUserAgentEndpointSource(&$headers, $endpointSource)
+  {
+    if (!is_array($headers) || !in_array($endpointSource, ['p', 'l', 's', 'u'], true)) {
+      return;
+    }
+    foreach ($headers as $key => $value) {
+      if (is_string($value) && strtolower($key) === 'user-agent') {
+        $headers[$key] = preg_replace('/(acua\/1\.0\.0 \((?:[^)]*?;)?)ep=[plsu](?=[;)])/',
+          '${1}ep=' . $endpointSource, $value, 1);
+      }
+    }
   }
 
   private static function getUserAgentValueWithSnapshot($userAgent, $disableSdkUserAgentInsights,
@@ -310,7 +376,8 @@ final class UseragentClient
   }
 
   private static function applyUserAgent(&$headers, $clientUserAgentValue, $configuredUserAgent,
-    $disableSdkUserAgentInsights, $asyncCall, $credentialType = null, $credentialPath = null)
+    $disableSdkUserAgentInsights, $asyncCall, $credentialType = null, $credentialPath = null,
+    $endpointSource = null, $productVersion = null)
   {
     if ($headers === null) {
       return;
@@ -338,7 +405,8 @@ final class UseragentClient
       return;
     }
     $effective = $caller !== null && self::isValidUserAgentText($caller) ? $caller : $configuredUserAgent;
-    $headers['user-agent'] = self::getUserAgentValue($effective, false, $asyncCall, $credentialType, $providerName, $credentialPath);
+    $headers['user-agent'] = self::getUserAgentValue($effective, false, $asyncCall, $credentialType, $providerName,
+      $credentialPath, $endpointSource, $productVersion);
   }
 
   /**
@@ -351,7 +419,7 @@ final class UseragentClient
    * Official keys whose values are single enum codes; unrepresentable text is
    * reported as the unknown code "u".
    */
-  private static $userAgentEnumFields = array('sg' => true, 'cs' => true, 'cm' => true, 'ac' => true);
+  private static $userAgentEnumFields = array('sg' => true, 'cs' => true, 'cm' => true, 'ac' => true, 'ep' => true);
 
   /**
    * Report whether text can be written into a User-Agent segment: it must be

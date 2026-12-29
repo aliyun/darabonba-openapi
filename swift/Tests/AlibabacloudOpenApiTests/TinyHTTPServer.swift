@@ -1,13 +1,21 @@
 import Foundation
+import XCTest
 
 final class TinyHTTPServer {
     private(set) var port: UInt16 = 0
-    private var process: Process?
-    private var scriptURL: URL?
+    fileprivate private(set) var process: Process?
+    private let exited = DispatchSemaphore(value: 0)
 
     init() {
         let script = """
+        import signal
+        import sys
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        # A Linux Swift worker can pass a blocked SIGTERM to its child.
+        # Unblock it before announcing readiness so terminate() closes stderr.
+        if sys.platform.startswith("linux"):
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.0"
@@ -85,18 +93,15 @@ final class TinyHTTPServer {
         print(httpd.server_address[1], flush=True)
         httpd.serve_forever()
         """
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("openapi_tiny_http.py")
-        try! script.write(to: url, atomically: true, encoding: .utf8)
-        scriptURL = url
-
         let python = ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
             .first { FileManager.default.isExecutableFile(atPath: $0) } ?? "/usr/bin/python3"
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: python)
-        proc.arguments = [url.path]
+        proc.arguments = ["-c", script]
         let stdout = Pipe()
         proc.standardOutput = stdout
-        proc.standardError = Pipe()
+        proc.standardError = FileHandle.standardError
+        proc.terminationHandler = { [exited] _ in exited.signal() }
         try! proc.run()
         process = proc
 
@@ -105,14 +110,13 @@ final class TinyHTTPServer {
         let deadline = Date().addingTimeInterval(5)
         while Date() < deadline && port == 0 {
             let chunk = handle.availableData
-            if !chunk.isEmpty {
-                data.append(chunk)
-                if let text = String(data: data, encoding: .utf8),
-                   let line = text.split(separator: "\n").first,
-                   let parsed = UInt16(line) {
-                    port = parsed
-                    break
-                }
+            guard !chunk.isEmpty else { break }
+            data.append(chunk)
+            if let text = String(data: data, encoding: .utf8),
+               let line = text.split(separator: "\n").first,
+               let parsed = UInt16(line) {
+                port = parsed
+                break
             }
             Thread.sleep(forTimeInterval: 0.02)
         }
@@ -141,11 +145,28 @@ final class TinyHTTPServer {
     }
 
     func stop() {
-        process?.terminate()
+        guard let child = process else { return }
         process = nil
-        if let scriptURL {
-            try? FileManager.default.removeItem(at: scriptURL)
+        if child.isRunning {
+            child.terminate()
         }
-        scriptURL = nil
+        if exited.wait(timeout: .now() + 3) == .timedOut {
+            if child.isRunning {
+                _ = kill(child.processIdentifier, SIGKILL)
+                _ = exited.wait(timeout: .now() + 3)
+            }
+            XCTFail("HTTP test server did not exit after SIGTERM")
+        }
+    }
+}
+
+final class TinyHTTPServerTests: XCTestCase {
+    func testStopReapsChildFromAsyncTest() async throws {
+        let server = TinyHTTPServer()
+        let child = try XCTUnwrap(server.process)
+        XCTAssertTrue(child.isRunning)
+        server.stop()
+        XCTAssertFalse(child.isRunning)
+        server.stop()
     }
 }

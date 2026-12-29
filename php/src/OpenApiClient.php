@@ -244,6 +244,15 @@ class OpenApiClient
       ]);
     }
 
+    $this->_attributeMap = new AttributeMap([]);
+    if (is_null($this->_attributeMap->key)) {
+      $this->_attributeMap->key = [];
+    }
+    if (get_class($this) === __CLASS__) {
+      $this->_attributeMap->key['productVersion'] = 'n';
+      $this->_attributeMap->key['endpointSource'] = $config->endpoint ? 'p' : 'u';
+    }
+
     if ((!is_null($config->accessKeyId) && $config->accessKeyId != '') && (!is_null($config->accessKeySecret) && $config->accessKeySecret != '')) {
       if (!is_null($config->securityToken) && $config->securityToken != '') {
         $config->type = 'sts';
@@ -476,7 +485,7 @@ class OpenApiClient
           }
         }
 
-        UseragentClient::applyUserAgentForAuthTypeWithSnapshot($_request->headers, $this->_userAgent, $this->_disableSdkUserAgentInsights, 'a', $authType, UseragentClient::credentialSnapshotType(isset($credentialModel) ? $credentialModel : null), UseragentClient::credentialModelPath(isset($credentialModel) ? $credentialModel : null));
+        $this->applyUserAgent($request, $_request->headers, 'a', $authType, isset($credentialModel) ? $credentialModel : null);
         $_lastRequest = $_request;
         $_response = Dara::send($_request, $_runtime);
         $_lastResponse = $_response;
@@ -727,7 +736,7 @@ class OpenApiClient
           }
         }
 
-        UseragentClient::applyUserAgentForAuthTypeWithSnapshot($_request->headers, $this->_userAgent, $this->_disableSdkUserAgentInsights, 'a', $authType, UseragentClient::credentialSnapshotType(isset($credentialModel) ? $credentialModel : null), UseragentClient::credentialModelPath(isset($credentialModel) ? $credentialModel : null));
+        $this->applyUserAgent($request, $_request->headers, 'a', $authType, isset($credentialModel) ? $credentialModel : null);
         $_lastRequest = $_request;
         $_response = Dara::send($_request, $_runtime);
         $_lastResponse = $_response;
@@ -986,7 +995,7 @@ class OpenApiClient
           }
         }
 
-        UseragentClient::applyUserAgentForAuthTypeWithSnapshot($_request->headers, $this->_userAgent, $this->_disableSdkUserAgentInsights, 'a', $authType, UseragentClient::credentialSnapshotType(isset($credentialModel) ? $credentialModel : null), UseragentClient::credentialModelPath(isset($credentialModel) ? $credentialModel : null));
+        $this->applyUserAgent($request, $_request->headers, 'a', $authType, isset($credentialModel) ? $credentialModel : null);
         $_lastRequest = $_request;
         $_response = Dara::send($_request, $_runtime);
         $_lastResponse = $_response;
@@ -1312,7 +1321,7 @@ class OpenApiClient
           }
         }
 
-        UseragentClient::applyUserAgentForAuthTypeWithSnapshot($_request->headers, $this->_userAgent, $this->_disableSdkUserAgentInsights, 'a', $params->authType, UseragentClient::credentialSnapshotType(isset($credentialModel) ? $credentialModel : null), UseragentClient::credentialModelPath(isset($credentialModel) ? $credentialModel : null));
+        $this->applyUserAgent($request, $_request->headers, 'a', $params->authType, isset($credentialModel) ? $credentialModel : null);
 
         $_lastRequest = $_request;
         if ($isWebSocket) {
@@ -1536,8 +1545,11 @@ class OpenApiClient
           $uaCredentialPath = UseragentClient::credentialModelPath($uaModel);
         }
         $uaHeaders = Dara::merge([], $globalHeaders, $extendsHeaders, $request->headers, $headers);
+        $initialUserAgentMetadata = $this->userAgentMetadata($request);
         UseragentClient::applyUserAgentForAuthTypeWithSnapshot($uaHeaders, $this->_userAgent,
-          $this->_disableSdkUserAgentInsights, 'a', $params->authType, $uaCredentialType, $uaCredentialPath);
+          $this->_disableSdkUserAgentInsights, 'a', $params->authType, $uaCredentialType, $uaCredentialPath,
+          $initialUserAgentMetadata['endpointSource'], $initialUserAgentMetadata['productVersion']);
+        $sdkUserAgentSnapshot = isset($uaHeaders['user-agent']) ? $uaHeaders['user-agent'] : null;
         $requestContext = new \Darabonba\GatewaySpi\Models\InterceptorContext\request([
           'headers' => $uaHeaders,
           'query' => Dara::merge([], $globalQueries, $extendsQueries, $request->query),
@@ -1557,11 +1569,12 @@ class OpenApiClient
           'credential' => $uaCredential,
           'signatureVersion' => $this->_signatureVersion,
           'signatureAlgorithm' => $this->_signatureAlgorithm,
-          'userAgent' => $uaHeaders['user-agent'],
+          'userAgent' => isset($uaHeaders['user-agent']) ? $uaHeaders['user-agent'] : null,
         ]);
+        $requestEndpoint = $this->endpointForRequest($request);
         $configurationContext = new configuration([
           'regionId' => $this->_regionId,
-          'endpoint' => $this->endpointForRequest($request),
+          'endpoint' => $requestEndpoint,
           'endpointRule' => $this->_endpointRule,
           'endpointMap' => $this->_endpointMap,
           'endpointType' => $this->_endpointType,
@@ -1572,12 +1585,63 @@ class OpenApiClient
           'request' => $requestContext,
           'configuration' => $configurationContext,
         ]);
-        $attributeMap = $this->attributeMapWithEndpointSuffix();
+        $sharedAttributeMap = is_null($this->_attributeMap) ? new AttributeMap([]) : $this->_attributeMap;
+        $originalAttributeMap = $this->copyAttributeMap($sharedAttributeMap);
+        $attributeMap = $this->copyAttributeMap($sharedAttributeMap);
+        if (!empty($this->_endpointSuffix) && (!isset($attributeMap->key['endpointSuffix']) || trim($attributeMap->key['endpointSuffix']) === '')) {
+          $originalAttributeMap->key['endpointSuffix'] = $this->_endpointSuffix;
+          $attributeMap->key['endpointSuffix'] = $this->_endpointSuffix;
+        }
+        // Only UA provenance is request-scoped; other SPI state is merged back.
+        unset($attributeMap->key['endpointSource']);
 
+        try {
         // 1. spi.modifyConfiguration(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
         $this->_spi->modifyConfiguration($interceptorContext, $attributeMap);
+        if (!is_array($attributeMap->key)) {
+          $attributeMap->key = [];
+        }
+        $userAgentMetadata = $initialUserAgentMetadata;
+        $hasSpiSource = array_key_exists('endpointSource', $attributeMap->key);
+        $source = $hasSpiSource ? $attributeMap->key['endpointSource'] : null;
+        if (!$this->endpointAuthorityEqual($interceptorContext->configuration->endpoint, $requestEndpoint)) {
+          $locallyResolved = $userAgentMetadata['endpointSource'] === 'l' && empty($this->_endpoint) &&
+            (!empty($this->_productId) || !empty($this->_endpointRule) || !empty($this->_endpointMap));
+          $userAgentMetadata['endpointSource'] = in_array($source, ['p', 'l', 's', 'u'], true) ? $source : ($locallyResolved ? 'l' : 'u');
+        } else if ($hasSpiSource && empty($request->endpointOverride)) {
+          $userAgentMetadata['endpointSource'] = in_array($source, ['p', 'l', 's', 'u'], true) ? $source : 'u';
+        }
+        $configuredUserAgent = null;
+        $sdkUserAgentOwned = false;
+        if (is_array($interceptorContext->request->headers)) {
+          if ($this->requestHeader($interceptorContext->request->headers, 'user-agent') === null) {
+            if ($interceptorContext->request->userAgent !== null && $interceptorContext->request->userAgent !== $sdkUserAgentSnapshot) {
+              $configuredUserAgent = $interceptorContext->request->userAgent;
+            } else {
+              UseragentClient::applyUserAgentForAuthTypeWithSnapshot($interceptorContext->request->headers,
+                $this->_userAgent, $this->_disableSdkUserAgentInsights, 'a', $params->authType, $uaCredentialType,
+                $uaCredentialPath, $userAgentMetadata['endpointSource'], $userAgentMetadata['productVersion']);
+              $interceptorContext->request->userAgent = $this->requestHeader($interceptorContext->request->headers, 'user-agent');
+              $configuredUserAgent = $interceptorContext->request->userAgent;
+              $sdkUserAgentOwned = !$this->_disableSdkUserAgentInsights;
+            }
+          } elseif (!$this->_disableSdkUserAgentInsights && $this->userAgentMatchesSnapshot($interceptorContext->request->headers, $sdkUserAgentSnapshot)) {
+            $this->applyUserAgentEndpointSource($interceptorContext->request, $sdkUserAgentSnapshot,
+              $userAgentMetadata['endpointSource']);
+            $configuredUserAgent = $this->requestHeader($interceptorContext->request->headers, 'user-agent');
+            $sdkUserAgentOwned = !$this->_disableSdkUserAgentInsights;
+          }
+        }
+        $configuredEndpoint = $interceptorContext->configuration->endpoint;
         // 2. spi.modifyRequest(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
         $this->_spi->modifyRequest($interceptorContext, $attributeMap);
+        $finalHost = is_array($interceptorContext->request->headers) &&
+          array_key_exists('host', $interceptorContext->request->headers) ?
+          $interceptorContext->request->headers['host'] : null;
+        if ($sdkUserAgentOwned && $finalHost !== null &&
+            !$this->endpointAuthorityEqual($finalHost, $configuredEndpoint)) {
+          $this->applyUserAgentEndpointSource($interceptorContext->request, $configuredUserAgent, 'u');
+        }
         $_request->protocol = $interceptorContext->request->protocol;
         $_request->method = $interceptorContext->request->method;
         $_request->pathname = $interceptorContext->request->pathname;
@@ -1602,6 +1666,9 @@ class OpenApiClient
           'body' => $interceptorContext->response->deserializedBody,
         ];
         return $resp;
+        } finally {
+          $this->mergeAttributeMap($sharedAttributeMap, $originalAttributeMap, $attributeMap);
+        }
       } catch (DaraException $e) {
         $_context = new RetryPolicyContext([
           'retriesAttempted' => $_retriesAttempted,
@@ -1743,7 +1810,7 @@ class OpenApiClient
       }
     }
 
-    UseragentClient::applyUserAgentForAuthTypeWithSnapshot($_request->headers, $this->_userAgent, $this->_disableSdkUserAgentInsights, 'a', $params->authType, UseragentClient::credentialSnapshotType(isset($credentialModel) ? $credentialModel : null), UseragentClient::credentialModelPath(isset($credentialModel) ? $credentialModel : null));
+    $this->applyUserAgent($request, $_request->headers, 'a', $params->authType, isset($credentialModel) ? $credentialModel : null);
     $_runtime['stream'] = true;
     $_response = Dara::send($_request, $_runtime);
 
@@ -1867,8 +1934,9 @@ class OpenApiClient
           'content-type' => 'multipart/form-data; boundary=' . $boundary . '',
         ];
         $_request->body = FormUtil::toFileForm($form, $boundary);
+        $userAgentMetadata = $this->userAgentMetadata();
         UseragentClient::applyUserAgentForAuthTypeWithSnapshot($_request->headers, $this->_userAgent,
-          $this->_disableSdkUserAgentInsights, 'n', null, null, null);
+          $this->_disableSdkUserAgentInsights, 'n', null, null, null, 'p', $userAgentMetadata['productVersion']);
         $_lastRequest = $_request;
         $_response = Dara::send($_request, $_runtime);
         $_lastResponse = $_response;
@@ -1938,12 +2006,153 @@ class OpenApiClient
     }
   }
 
-  /**
-   * @remarks
-   * Get accesskey id by using credential
-   * @returns accesskey id
-   * @return string
-   */
+  /** Resolve endpoint and product metadata confirmed for this request. */
+  private function userAgentMetadata($request = null)
+  {
+    $endpointSource = 'u';
+    $productVersion = null;
+    $keys = isset($this->_attributeMap) && !is_null($this->_attributeMap->key) ? $this->_attributeMap->key : null;
+    if (!is_null($request) && $request->endpointOverride) {
+      $endpointSource = 'p';
+    } else if (is_array($keys)) {
+      $source = isset($keys['endpointSource']) ? $keys['endpointSource'] : null;
+      if (in_array($source, ['p', 'l', 's', 'u'], true)) {
+        $endpointSource = $source;
+      }
+    }
+    if ($endpointSource === 'u' && empty($this->_endpoint) &&
+        (!empty($this->_productId) || !empty($this->_endpointRule) || !empty($this->_endpointMap))) {
+      // POP resolves productId/endpointRule/endpointMap locally.
+      $endpointSource = 'l';
+    }
+    if (is_array($keys) && !empty($keys['productVersion'])) {
+      $productVersion = $keys['productVersion'];
+    }
+    return [
+      'endpointSource' => $endpointSource,
+      'productVersion' => $productVersion,
+    ];
+  }
+
+  private function copyAttributeMap($source)
+  {
+    $copy = new AttributeMap([]);
+    $copy->key = is_null($source->key) ? [] : $source->key;
+    $copy->attributes = is_null($source->attributes) ? null : $source->attributes;
+    return $copy;
+  }
+
+  private function mergeAttributeMap($source, $before, $request)
+  {
+    if (!is_array($source->key)) {
+      $source->key = [];
+    }
+    $beforeKey = is_array($before->key) ? $before->key : [];
+    $requestKey = is_array($request->key) ? $request->key : [];
+    foreach ($beforeKey as $key => $value) {
+      if ($key !== 'endpointSource' && !array_key_exists($key, $requestKey)) {
+        unset($source->key[$key]);
+      }
+    }
+    foreach ($requestKey as $key => $value) {
+      if ($key !== 'endpointSource' &&
+          (!array_key_exists($key, $beforeKey) || $value !== $beforeKey[$key])) {
+        $source->key[$key] = $value;
+      }
+    }
+    if (!is_null($source->attributes) || !is_null($request->attributes)) {
+      $source->attributes = is_null($source->attributes) ? [] : $source->attributes;
+      $beforeAttributes = $before->attributes ?: [];
+      $requestAttributes = $request->attributes ?: [];
+      foreach ($beforeAttributes as $key => $value) {
+        if (!array_key_exists($key, $requestAttributes)) {
+          unset($source->attributes[$key]);
+        }
+      }
+      foreach ($requestAttributes as $key => $value) {
+        if (!array_key_exists($key, $beforeAttributes) || $value !== $beforeAttributes[$key]) {
+          $source->attributes[$key] = $value;
+        }
+      }
+    }
+  }
+
+  private function requestHeader($headers, $name)
+  {
+    if (!is_array($headers)) {
+      return null;
+    }
+    foreach ($headers as $key => $value) {
+      if (strtolower($key) === $name) {
+        return $value;
+      }
+    }
+    return null;
+  }
+
+  private function userAgentMatchesSnapshot($headers, $expected)
+  {
+    if (!is_array($headers) || $expected === null) {
+      return false;
+    }
+    $matched = false;
+    foreach ($headers as $key => $value) {
+      if (strtolower($key) === 'user-agent') {
+        $matched = true;
+        if ($value !== $expected) {
+          return false;
+        }
+      }
+    }
+    return $matched;
+  }
+
+  private function canonicalEndpointAuthority($authority)
+  {
+    $value = strtolower(trim((string) $authority));
+    $host = $value;
+    $port = '';
+    if (substr($value, 0, 1) === '[') {
+      $closing = strpos($value, ']');
+      if ($closing !== false) {
+        $host = substr($value, 0, $closing + 1);
+        $port = substr($value, $closing + 1);
+      }
+    } else {
+      $colon = strrpos($value, ':');
+      if ($colon !== false && strpos($value, ':') === $colon) {
+        $host = substr($value, 0, $colon);
+        $port = substr($value, $colon);
+      }
+    }
+    return rtrim($host, '.') . $port;
+  }
+
+  private function endpointAuthorityEqual($left, $right)
+  {
+    return $this->canonicalEndpointAuthority($left) === $this->canonicalEndpointAuthority($right);
+  }
+
+  private function applyUserAgentEndpointSource($request, $expected, $endpointSource)
+  {
+    if (!$this->userAgentMatchesSnapshot($request->headers, $expected)) {
+      return;
+    }
+    UseragentClient::applyUserAgentEndpointSource($request->headers, $endpointSource);
+    if ($request->userAgent === $expected) {
+      $request->userAgent = $this->requestHeader($request->headers, 'user-agent');
+    }
+  }
+
+  private function applyUserAgent($request, &$headers, $asyncCall, $authType, $credentialModel)
+  {
+    $metadata = $this->userAgentMetadata($request);
+    UseragentClient::applyUserAgentForAuthTypeWithSnapshot($headers, $this->_userAgent,
+      $this->_disableSdkUserAgentInsights, $asyncCall, $authType,
+      UseragentClient::credentialSnapshotType($credentialModel), UseragentClient::credentialModelPath($credentialModel),
+      $metadata['endpointSource'], $metadata['productVersion']);
+  }
+
   private function endpointForRequest($request)
   {
     $endpoint = $request->endpointOverride ? $request->endpointOverride : $this->_endpoint;

@@ -22,6 +22,117 @@ export * as websocketUtils from './websocketUtils';
 export * as WebSocketUtils from './websocketUtils';
 export * as $WebSocketUtils from './websocketUtils';
 
+function cloneAttributeMap(source: $SPI.AttributeMap): $SPI.AttributeMap {
+  return new $SPI.AttributeMap({
+    key: source.key ? { ...source.key } : undefined,
+    attributes: source.attributes ? { ...source.attributes } : undefined,
+  });
+}
+
+function userAgentMatchesSnapshot(headers: { [key: string]: string }, expected?: string): boolean {
+  if (expected === undefined) {
+    return false;
+  }
+  let matched = false;
+  for (const key of Object.keys(headers || {})) {
+    if (key.toLowerCase() === 'user-agent') {
+      matched = true;
+      if (headers[key] !== expected) {
+        return false;
+      }
+    }
+  }
+  return matched;
+}
+
+function userAgentMetadata(client: Client, request?: $OpenApiUtil.OpenApiRequest): { endpointSource: string; productVersion?: string } {
+  let endpointSource = "u";
+  const key = client._attributeMap && client._attributeMap.key;
+  if (request && request.endpointOverride) {
+    endpointSource = "p";
+  } else if (key) {
+    const source = key["endpointSource"];
+    if (source === "p" || source === "l" || source === "s" || source === "u") {
+      endpointSource = source;
+    }
+  }
+  if (endpointSource === "u" && !client._endpoint &&
+    (client._productId || client._endpointRule || (client._endpointMap && Object.keys(client._endpointMap).length > 0))) {
+    // POP resolves productId/endpointRule/endpointMap locally before returning the endpoint.
+    endpointSource = "l";
+  }
+  const metadata: { endpointSource: string; productVersion?: string } = { endpointSource: endpointSource };
+  if (key && key["productVersion"]) {
+    metadata.productVersion = key["productVersion"];
+  }
+  return metadata;
+}
+
+function applyUserAgent(client: Client, request: $OpenApiUtil.OpenApiRequest, headers: { [key: string]: string },
+  asyncCall: string, authType: string, credentialModel: any): void {
+  const metadata = userAgentMetadata(client, request);
+  UserAgent.applyUserAgentForAuthTypeWithSnapshot(headers, client._userAgent,
+    client._disableSdkUserAgentInsights, asyncCall, authType, UserAgent.credentialSnapshotType(credentialModel),
+    UserAgent.credentialModelPath(credentialModel), metadata.endpointSource, metadata.productVersion);
+}
+
+function canonicalEndpointAuthority(authority?: string): string {
+  const value = (authority || '').trim().toLowerCase();
+  let host = value;
+  let port = '';
+  if (value.charAt(0) === '[') {
+    const closing = value.indexOf(']');
+    if (closing !== -1) {
+      host = value.substring(0, closing + 1);
+      port = value.substring(closing + 1);
+    }
+  } else {
+    const colon = value.lastIndexOf(':');
+    if (colon !== -1 && value.indexOf(':') === colon) {
+      host = value.substring(0, colon);
+      port = value.substring(colon);
+    }
+  }
+  return (host.charAt(host.length - 1) === '.' ? host.substring(0, host.length - 1) : host) + port;
+}
+
+function endpointAuthorityEqual(left?: string, right?: string): boolean {
+  return canonicalEndpointAuthority(left) === canonicalEndpointAuthority(right);
+}
+
+function mergeAttributeMap(source: $SPI.AttributeMap, before: $SPI.AttributeMap, request: $SPI.AttributeMap): void {
+  const keys = source.key || {};
+  const beforeKeys = before.key || {};
+  const requestKeys = request.key || {};
+  for (const key of Object.keys(beforeKeys)) {
+    if (key !== "endpointSource" && !Object.prototype.hasOwnProperty.call(requestKeys, key)) {
+      delete keys[key];
+    }
+  }
+  for (const key of Object.keys(requestKeys)) {
+    if (key !== "endpointSource" && (!Object.prototype.hasOwnProperty.call(beforeKeys, key) || requestKeys[key] !== beforeKeys[key])) {
+      keys[key] = requestKeys[key];
+    }
+  }
+  source.key = keys;
+  if (source.attributes !== undefined || request.attributes !== undefined) {
+    const attributes = source.attributes || {};
+    const beforeAttributes = before.attributes || {};
+    const requestAttributes = request.attributes || {};
+    for (const key of Object.keys(beforeAttributes)) {
+      if (!Object.prototype.hasOwnProperty.call(requestAttributes, key)) {
+        delete attributes[key];
+      }
+    }
+    for (const key of Object.keys(requestAttributes)) {
+      if (!Object.prototype.hasOwnProperty.call(beforeAttributes, key) || requestAttributes[key] !== beforeAttributes[key]) {
+        attributes[key] = requestAttributes[key];
+      }
+    }
+    source.attributes = attributes;
+  }
+}
+
 export default class Client {
   _endpoint: string;
   _regionId: string;
@@ -73,6 +184,17 @@ export default class Client {
         code: "ParameterMissing",
         message: "'config' can not be unset",
       });
+    }
+
+    if ($dara.isNull(this._attributeMap)) {
+      this._attributeMap = new $SPI.AttributeMap({ });
+    }
+    if ($dara.isNull(this._attributeMap.key)) {
+      this._attributeMap.key = { };
+    }
+    if (this.constructor === Client) {
+      this._attributeMap.key["productVersion"] = "n";
+      this._attributeMap.key["endpointSource"] = config.endpoint ? "p" : "u";
     }
 
     if ((!$dara.isNull(config.accessKeyId) && config.accessKeyId != "") && (!$dara.isNull(config.accessKeySecret) && config.accessKeySecret != "")) {
@@ -312,7 +434,8 @@ export default class Client {
 
         }
 
-        UserAgent.applyUserAgentForAuthTypeWithSnapshot(request_.headers, this._userAgent, this._disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(credentialModel), UserAgent.credentialModelPath(credentialModel));
+        request_.headers = { ...request_.headers };
+        applyUserAgent(this, request, request_.headers, 'a', authType, credentialModel);
         _lastRequest = request_;
         let response_ = await $dara.doAction(request_, _runtime);
         _lastResponse = response_;
@@ -568,7 +691,8 @@ export default class Client {
 
         }
 
-        UserAgent.applyUserAgentForAuthTypeWithSnapshot(request_.headers, this._userAgent, this._disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(credentialModel), UserAgent.credentialModelPath(credentialModel));
+        request_.headers = { ...request_.headers };
+        applyUserAgent(this, request, request_.headers, 'a', authType, credentialModel);
         _lastRequest = request_;
         let response_ = await $dara.doAction(request_, _runtime);
         _lastResponse = response_;
@@ -832,7 +956,8 @@ export default class Client {
 
         }
 
-        UserAgent.applyUserAgentForAuthTypeWithSnapshot(request_.headers, this._userAgent, this._disableSdkUserAgentInsights, 'a', authType, UserAgent.credentialSnapshotType(credentialModel), UserAgent.credentialModelPath(credentialModel));
+        request_.headers = { ...request_.headers };
+        applyUserAgent(this, request, request_.headers, 'a', authType, credentialModel);
         _lastRequest = request_;
         let response_ = await $dara.doAction(request_, _runtime);
         _lastResponse = response_;
@@ -1168,7 +1293,8 @@ export default class Client {
           }
         }
 
-        UserAgent.applyUserAgentForAuthTypeWithSnapshot(request_.headers, this._userAgent, this._disableSdkUserAgentInsights, 'a', params.authType, UserAgent.credentialSnapshotType(credentialModel), UserAgent.credentialModelPath(credentialModel));
+        request_.headers = { ...request_.headers };
+        applyUserAgent(this, request, request_.headers, 'a', params.authType, credentialModel);
         _lastRequest = request_;
         if (isWebSocket) {
           const streamHandler = new websocketUtils.StreamHandler(
@@ -1405,8 +1531,12 @@ export default class Client {
           };
         }
         const uaHeaders = { ...globalHeaders, ...extendsHeaders, ...request.headers, ...headers };
+        const initialUserAgentMetadata = userAgentMetadata(this, request);
         UserAgent.applyUserAgentForAuthTypeWithSnapshot(uaHeaders, this._userAgent,
-          this._disableSdkUserAgentInsights, 'a', params.authType, uaCredentialType, uaCredentialPath);
+          this._disableSdkUserAgentInsights, 'a', params.authType, uaCredentialType, uaCredentialPath,
+          initialUserAgentMetadata.endpointSource, initialUserAgentMetadata.productVersion);
+        const initialUserAgentHeader = Object.keys(uaHeaders).find(key => key.toLowerCase() === 'user-agent');
+        const initialUserAgent = initialUserAgentHeader === undefined ? undefined : uaHeaders[initialUserAgentHeader];
         let requestContext = new $SPI.InterceptorContextRequest({
           headers: uaHeaders,
           query: {
@@ -1430,11 +1560,12 @@ export default class Client {
           credential: uaCredential,
           signatureVersion: this._signatureVersion,
           signatureAlgorithm: this._signatureAlgorithm,
-          userAgent: uaHeaders['user-agent'],
+          userAgent: initialUserAgent,
         });
+        const requestEndpoint = this.endpointForRequest(request);
         let configurationContext = new $SPI.InterceptorContextConfiguration({
           regionId: this._regionId,
-          endpoint: this.endpointForRequest(request),
+          endpoint: requestEndpoint,
           endpointRule: this._endpointRule,
           endpointMap: this._endpointMap,
           endpointType: this._endpointType,
@@ -1445,36 +1576,110 @@ export default class Client {
           request: requestContext,
           configuration: configurationContext,
         });
-        let attributeMap = this.attributeMapWithEndpointSuffix();
+        if (!this._attributeMap) {
+          this._attributeMap = new $SPI.AttributeMap({});
+        }
+        const sharedAttributeMap = this._attributeMap;
+        const originalAttributeMap = cloneAttributeMap(sharedAttributeMap);
+        let attributeMap = cloneAttributeMap(sharedAttributeMap);
+        attributeMap.key = attributeMap.key || {};
+        originalAttributeMap.key = originalAttributeMap.key || {};
+        if (this._endpointSuffix && !(attributeMap.key["endpointSuffix"] || "").trim()) {
+          originalAttributeMap.key["endpointSuffix"] = this._endpointSuffix;
+          attributeMap.key["endpointSuffix"] = this._endpointSuffix;
+        }
+        // Only UA provenance is request-scoped. Other SPI changes are merged back.
+        delete attributeMap.key["endpointSource"];
+        try {
+          // 1. spi.modifyConfiguration(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
+          await this._spi.modifyConfiguration(interceptorContext, attributeMap);
+          attributeMap.key = attributeMap.key || {};
+          let userAgentMetadata = { ...initialUserAgentMetadata };
+          const hasSpiSource = Object.prototype.hasOwnProperty.call(attributeMap.key, "endpointSource");
+          const source = attributeMap.key["endpointSource"];
+          if (!endpointAuthorityEqual(interceptorContext.configuration.endpoint, requestEndpoint)) {
+            const locallyResolved = userAgentMetadata.endpointSource === "l" && !this._endpoint &&
+              (this._productId || this._endpointRule || (this._endpointMap && Object.keys(this._endpointMap).length > 0));
+            userAgentMetadata.endpointSource = source === "p" || source === "l" || source === "s" || source === "u"
+              ? source : (locallyResolved ? "l" : "u");
+          } else if (hasSpiSource && !(request && request.endpointOverride)) {
+            userAgentMetadata.endpointSource = source === "p" || source === "l" || source === "s" || source === "u" ? source : "u";
+          }
+          const preparedUserAgent = initialUserAgent;
+          let requestHeaders = interceptorContext.request.headers || {};
+          if (Object.isFrozen(requestHeaders)) {
+            requestHeaders = { ...requestHeaders };
+          }
+          interceptorContext.request.headers = requestHeaders;
+          let userAgentHeader = Object.keys(requestHeaders)
+            .find(key => key.toLowerCase() === 'user-agent');
+          let configuredUserAgent = userAgentHeader === undefined ? undefined : requestHeaders[userAgentHeader];
+          let sdkUserAgentOwned = false;
+          if (configuredUserAgent === undefined) {
+            UserAgent.applyUserAgentForAuthTypeWithSnapshot(requestHeaders, this._userAgent,
+              this._disableSdkUserAgentInsights, 'a', params.authType, uaCredentialType, uaCredentialPath,
+              userAgentMetadata.endpointSource, userAgentMetadata.productVersion);
+            userAgentHeader = Object.keys(requestHeaders).find(key => key.toLowerCase() === 'user-agent');
+            configuredUserAgent = userAgentHeader === undefined ? undefined : requestHeaders[userAgentHeader];
+            sdkUserAgentOwned = this._disableSdkUserAgentInsights !== true;
+            if (interceptorContext.request.userAgent == null || interceptorContext.request.userAgent === preparedUserAgent) {
+              interceptorContext.request.userAgent = configuredUserAgent;
+            }
+          } else if (this._disableSdkUserAgentInsights !== true && userAgentMatchesSnapshot(requestHeaders, preparedUserAgent)) {
+            UserAgent.applyUserAgentEndpointSource(requestHeaders, userAgentMetadata.endpointSource);
+            userAgentHeader = Object.keys(requestHeaders).find(key => key.toLowerCase() === 'user-agent');
+            configuredUserAgent = userAgentHeader === undefined ? undefined : requestHeaders[userAgentHeader];
+            sdkUserAgentOwned = true;
+            if (interceptorContext.request.userAgent == null || interceptorContext.request.userAgent === preparedUserAgent) {
+              interceptorContext.request.userAgent = configuredUserAgent;
+            }
+          }
+          const configuredEndpoint = interceptorContext.configuration.endpoint;
+          // 2. spi.modifyRequest(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
+          await this._spi.modifyRequest(interceptorContext, attributeMap);
+          const finalHeaders = interceptorContext.request.headers || {};
+          const finalHost = finalHeaders["host"];
+          if (sdkUserAgentOwned && finalHost !== undefined && !endpointAuthorityEqual(finalHost, configuredEndpoint) &&
+            userAgentMatchesSnapshot(finalHeaders, configuredUserAgent)) {
+            if (Object.isFrozen(interceptorContext.request.headers)) {
+              interceptorContext.request.headers = { ...interceptorContext.request.headers };
+            }
+            UserAgent.applyUserAgentEndpointSource(interceptorContext.request.headers, "u");
+            const correctedHeader = Object.keys(interceptorContext.request.headers)
+              .find(key => key.toLowerCase() === "user-agent");
+            const correctedUserAgent = correctedHeader === undefined ? undefined :
+              interceptorContext.request.headers[correctedHeader];
+            if (interceptorContext.request.userAgent === configuredUserAgent) {
+              interceptorContext.request.userAgent = correctedUserAgent;
+            }
+          }
+          request_.protocol = interceptorContext.request.protocol;
+          request_.method = interceptorContext.request.method;
+          request_.pathname = interceptorContext.request.pathname;
+          request_.query = interceptorContext.request.query;
+          request_.body = interceptorContext.request.stream;
+          request_.headers = interceptorContext.request.headers;
+          _lastRequest = request_;
+          let response_ = await $dara.doAction(request_, _runtime);
+          _lastResponse = response_;
 
-        // 1. spi.modifyConfiguration(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-        await this._spi.modifyConfiguration(interceptorContext, attributeMap);
-        // 2. spi.modifyRequest(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-        await this._spi.modifyRequest(interceptorContext, attributeMap);
-        request_.protocol = interceptorContext.request.protocol;
-        request_.method = interceptorContext.request.method;
-        request_.pathname = interceptorContext.request.pathname;
-        request_.query = interceptorContext.request.query;
-        request_.body = interceptorContext.request.stream;
-        request_.headers = interceptorContext.request.headers;
-        _lastRequest = request_;
-        let response_ = await $dara.doAction(request_, _runtime);
-        _lastResponse = response_;
-
-        let responseContext = new $SPI.InterceptorContextResponse({
-          statusCode: response_.statusCode,
-          headers: response_.headers,
-          body: response_.body,
-        });
-        interceptorContext.response = responseContext;
-        // 3. spi.modifyResponse(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-        await this._spi.modifyResponse(interceptorContext, attributeMap);
-        let resp = {
-          headers: interceptorContext.response.headers,
-          statusCode: interceptorContext.response.statusCode,
-          body: interceptorContext.response.deserializedBody,
-        };
-        return resp;
+          let responseContext = new $SPI.InterceptorContextResponse({
+            statusCode: response_.statusCode,
+            headers: response_.headers,
+            body: response_.body,
+          });
+          interceptorContext.response = responseContext;
+          // 3. spi.modifyResponse(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
+          await this._spi.modifyResponse(interceptorContext, attributeMap);
+          let resp = {
+            headers: interceptorContext.response.headers,
+            statusCode: interceptorContext.response.statusCode,
+            body: interceptorContext.response.deserializedBody,
+          };
+          return resp;
+        } finally {
+          mergeAttributeMap(sharedAttributeMap, originalAttributeMap, attributeMap);
+        }
       } catch (ex) {
         _context = new $dara.RetryPolicyContext({
           retriesAttempted : _retriesAttempted,
@@ -1648,7 +1853,8 @@ export default class Client {
 
         }
 
-        UserAgent.applyUserAgentForAuthTypeWithSnapshot(request_.headers, this._userAgent, this._disableSdkUserAgentInsights, 'a', params.authType, UserAgent.credentialSnapshotType(credentialModel), UserAgent.credentialModelPath(credentialModel));
+        request_.headers = { ...request_.headers };
+        applyUserAgent(this, request, request_.headers, 'a', params.authType, credentialModel);
         _lastRequest = request_;
         let response_ = await $dara.doAction(request_, _runtime);
         _lastResponse = response_;
@@ -1807,7 +2013,8 @@ export default class Client {
           } else {
             request_.body = $dara.Form.toFileForm(form, boundary);
           }
-          UserAgent.applyUserAgent(request_.headers, UserAgent.getUserAgentValue(this._userAgent, this._disableSdkUserAgentInsights), this._userAgent, this._disableSdkUserAgentInsights, 'a', this._credential, 'Anonymous');
+          const metadata = userAgentMetadata(this, undefined);
+          UserAgent.applyUserAgent(request_.headers, UserAgent.getUserAgentValue(this._userAgent, this._disableSdkUserAgentInsights), this._userAgent, this._disableSdkUserAgentInsights, 'a', this._credential, 'Anonymous', undefined, 'p', metadata.productVersion);
           _lastRequest = request_;
           let response_ = await $dara.doAction(request_, _runtime);
           _lastResponse = response_;
@@ -1903,11 +2110,6 @@ export default class Client {
 
   }
 
-  /**
-   * @remarks
-   * Get accesskey id by using credential
-   * @returns accesskey id
-   */
   private endpointForRequest(request: $OpenApiUtil.OpenApiRequest): string {
     const endpoint = request.endpointOverride || this._endpoint;
     const attributes = this.attributeMapWithEndpointSuffix();

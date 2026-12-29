@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"github.com/alibabacloud-go/darabonba-openapi/v2/internal/useragent"
 	"os"
+	"reflect"
 	"strings"
+	"sync"
 
 	spi "github.com/alibabacloud-go/alibabacloud-gateway-spi/client"
 	models "github.com/alibabacloud-go/darabonba-openapi/v2/models"
@@ -73,6 +75,14 @@ type Client struct {
 func NewClient(config *openapiutil.Config) (*Client, error) {
 	client := new(Client)
 	err := client.Init(config)
+	if err == nil {
+		endpointSource := "u"
+		if dara.StringValue(config.Endpoint) != "" {
+			endpointSource = "p"
+		}
+		client.AttributeMap.Key["productVersion"] = dara.String("n")
+		client.AttributeMap.Key["endpointSource"] = dara.String(endpointSource)
+	}
 	return client, err
 }
 
@@ -83,6 +93,12 @@ func (client *Client) Init(config *openapiutil.Config) (_err error) {
 			Message: dara.String("'config' can not be unset"),
 		}
 		return _err
+	}
+	if client.AttributeMap == nil {
+		client.AttributeMap = &spi.AttributeMap{}
+	}
+	if client.AttributeMap.Key == nil {
+		client.AttributeMap.Key = map[string]*string{}
 	}
 
 	if (!dara.IsNil(config.AccessKeyId) && dara.StringValue(config.AccessKeyId) != "") && (!dara.IsNil(config.AccessKeySecret) && dara.StringValue(config.AccessKeySecret) != "") {
@@ -365,7 +381,7 @@ func (client *Client) DoRPCRequest(action *string, version *string, protocol *st
 
 		}
 
-		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("a"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		client.applyUserAgent(request, request_.Headers, dara.String("a"), authType, uaCredentialModel)
 		response_, _err = dara.DoRequest(request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -573,7 +589,7 @@ func (client *Client) DoROARequest(action *string, version *string, protocol *st
 
 		}
 
-		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("a"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		client.applyUserAgent(request, request_.Headers, dara.String("a"), authType, uaCredentialModel)
 		response_, _err = dara.DoRequest(request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -782,7 +798,7 @@ func (client *Client) DoROARequestWithForm(action *string, version *string, prot
 
 		}
 
-		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("a"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		client.applyUserAgent(request, request_.Headers, dara.String("a"), authType, uaCredentialModel)
 		response_, _err = dara.DoRequest(request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -1106,7 +1122,7 @@ func (client *Client) DoRequest(params *openapiutil.Params, request *openapiutil
 			}
 		}
 
-		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("a"), params.AuthType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		client.applyUserAgent(request, request_.Headers, dara.String("a"), params.AuthType, uaCredentialModel)
 		if isWebSocket {
 			streamHandler := &websocketutils.StreamHandler{
 				UserHandler: wsHandler,
@@ -1194,6 +1210,7 @@ func (client *Client) Execute(params *openapiutil.Params, request *openapiutil.O
 	if endpointErr != nil {
 		return nil, endpointErr
 	}
+	requestEndpoint = cloneString(requestEndpoint)
 	_runtime := dara.NewRuntimeObject(map[string]interface{}{
 		"key":            dara.ToString(dara.Default(dara.StringValue(runtime.Key), dara.StringValue(client.Key))),
 		"cert":           dara.ToString(dara.Default(dara.StringValue(runtime.Cert), dara.StringValue(client.Cert))),
@@ -1288,8 +1305,10 @@ func (client *Client) Execute(params *openapiutil.Params, request *openapiutil.O
 			_resultErr = _err
 			continue
 		}
-		useragent.ApplyUserAgentForAuthTypeWithSnapshot(mergedHeaders, client.UserAgent, client.DisableSdkUserAgentInsights,
-			dara.String("a"), params.AuthType, useragent.CredentialSnapshotType(uaCredential), useragent.CredentialModelPath(uaCredential))
+		endpointSource, productVersion := client.userAgentMetadata(request)
+		useragent.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(mergedHeaders, client.UserAgent, client.DisableSdkUserAgentInsights,
+			dara.String("a"), params.AuthType, useragent.CredentialSnapshotType(uaCredential), useragent.CredentialModelPath(uaCredential), endpointSource, productVersion)
+		sdkUserAgentSnapshot := cloneString(requestUserAgent(mergedHeaders))
 		requestContext := &spi.InterceptorContextRequest{
 			Headers:            mergedHeaders,
 			Query:              dara.Merge(globalQueries, extendsQueries, request.Query),
@@ -1313,7 +1332,7 @@ func (client *Client) Execute(params *openapiutil.Params, request *openapiutil.O
 		}
 		configurationContext := &spi.InterceptorContextConfiguration{
 			RegionId:     client.RegionId,
-			Endpoint:     requestEndpoint,
+			Endpoint:     cloneString(requestEndpoint),
 			EndpointRule: client.EndpointRule,
 			EndpointMap:  client.EndpointMap,
 			EndpointType: client.EndpointType,
@@ -1324,11 +1343,20 @@ func (client *Client) Execute(params *openapiutil.Params, request *openapiutil.O
 			Request:       requestContext,
 			Configuration: configurationContext,
 		}
-		attributeMap := client.attributeMapWithEndpointSuffix()
+		sharedAttributeMap := client.sharedAttributeMap()
+		originalAttributeMap, attributeMap := isolateAttributeMap(sharedAttributeMap)
+		client.prepareAttributeMaps(originalAttributeMap, attributeMap)
+		// Only UA provenance is request-scoped; all other SPI state is merged back.
+		restoreEndpointSource := func() {
+			mergeAttributeMap(sharedAttributeMap, originalAttributeMap, attributeMap)
+		}
+		// endpointSource is an explicit result of this configuration attempt.
+		delete(attributeMap.Key, "endpointSource")
 
 		// 1. spi.modifyConfiguration(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
 		_err = client.Spi.ModifyConfiguration(interceptorContext, attributeMap)
 		if _err != nil {
+			restoreEndpointSource()
 			retriesAttempted++
 			retryPolicyContext = &dara.RetryPolicyContext{
 				RetriesAttempted: retriesAttempted,
@@ -1339,10 +1367,51 @@ func (client *Client) Execute(params *openapiutil.Params, request *openapiutil.O
 			_resultErr = _err
 			continue
 		}
+
+		if !endpointAuthorityEqual(interceptorContext.Configuration.Endpoint, requestEndpoint) {
+			// Only an SPI source written for this attempt may describe its new address.
+			source := dara.StringValue(attributeMap.Key["endpointSource"])
+			if source == "p" || source == "l" || source == "s" || source == "u" {
+				endpointSource = dara.String(source)
+			} else if dara.StringValue(endpointSource) == "l" && dara.StringValue(client.Endpoint) == "" &&
+				(dara.StringValue(client.ProductId) != "" || dara.StringValue(client.EndpointRule) != "" || len(client.EndpointMap) > 0) {
+				// POP selected the endpoint from this request's local product/rule/map.
+				endpointSource = dara.String("l")
+			} else {
+				endpointSource = dara.String("u")
+			}
+		} else if request == nil || dara.StringValue(request.EndpointOverride) == "" {
+			source := dara.StringValue(attributeMap.Key["endpointSource"])
+			if source == "p" || source == "l" || source == "s" || source == "u" {
+				endpointSource = dara.String(source)
+			}
+		}
+		if interceptorContext.Request.Headers == nil {
+			interceptorContext.Request.Headers = map[string]*string{}
+		}
+		var configuredUserAgent *string
+		sdkUserAgentOwned := false
+		if requestUserAgent(interceptorContext.Request.Headers) == nil {
+			if interceptorContext.Request.UserAgent != nil && dara.StringValue(interceptorContext.Request.UserAgent) != dara.StringValue(sdkUserAgentSnapshot) {
+				configuredUserAgent = cloneString(interceptorContext.Request.UserAgent)
+			} else {
+				useragent.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(interceptorContext.Request.Headers, client.UserAgent, client.DisableSdkUserAgentInsights,
+					dara.String("a"), params.AuthType, useragent.CredentialSnapshotType(uaCredential), useragent.CredentialModelPath(uaCredential), endpointSource, productVersion)
+				interceptorContext.Request.UserAgent = requestUserAgent(interceptorContext.Request.Headers)
+				configuredUserAgent = cloneString(interceptorContext.Request.UserAgent)
+				sdkUserAgentOwned = dara.BoolValue(client.DisableSdkUserAgentInsights) != true
+			}
+		} else if dara.BoolValue(client.DisableSdkUserAgentInsights) != true && userAgentMatchesSnapshot(interceptorContext.Request.Headers, sdkUserAgentSnapshot) {
+			applyUserAgentEndpointSource(interceptorContext.Request, sdkUserAgentSnapshot, endpointSource)
+			configuredUserAgent = cloneString(requestUserAgent(interceptorContext.Request.Headers))
+			sdkUserAgentOwned = dara.BoolValue(client.DisableSdkUserAgentInsights) != true
+		}
+		configuredEndpoint := cloneString(interceptorContext.Configuration.Endpoint)
 
 		// 2. spi.modifyRequest(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
 		_err = client.Spi.ModifyRequest(interceptorContext, attributeMap)
 		if _err != nil {
+			restoreEndpointSource()
 			retriesAttempted++
 			retryPolicyContext = &dara.RetryPolicyContext{
 				RetriesAttempted: retriesAttempted,
@@ -1354,6 +1423,10 @@ func (client *Client) Execute(params *openapiutil.Params, request *openapiutil.O
 			continue
 		}
 
+		if finalHost := requestHost(interceptorContext.Request.Headers); sdkUserAgentOwned && finalHost != nil &&
+			!endpointAuthorityEqual(finalHost, configuredEndpoint) {
+			applyUserAgentEndpointSource(interceptorContext.Request, configuredUserAgent, dara.String("u"))
+		}
 		request_.Protocol = interceptorContext.Request.Protocol
 		request_.Method = interceptorContext.Request.Method
 		request_.Pathname = interceptorContext.Request.Pathname
@@ -1362,6 +1435,7 @@ func (client *Client) Execute(params *openapiutil.Params, request *openapiutil.O
 		request_.Headers = interceptorContext.Request.Headers
 		response_, _err = dara.DoRequest(request_, _runtime)
 		if _err != nil {
+			restoreEndpointSource()
 			retriesAttempted++
 			retryPolicyContext = &dara.RetryPolicyContext{
 				RetriesAttempted: retriesAttempted,
@@ -1381,6 +1455,7 @@ func (client *Client) Execute(params *openapiutil.Params, request *openapiutil.O
 		interceptorContext.Response = responseContext
 		// 3. spi.modifyResponse(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
 		_err = client.Spi.ModifyResponse(interceptorContext, attributeMap)
+		restoreEndpointSource()
 		if _err != nil {
 			retriesAttempted++
 			retryPolicyContext = &dara.RetryPolicyContext{
@@ -1601,7 +1676,7 @@ func (client *Client) CallSSEApi(params *openapiutil.Params, request *openapiuti
 
 		}
 
-		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("a"), params.AuthType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		client.applyUserAgent(request, request_.Headers, dara.String("a"), params.AuthType, uaCredentialModel)
 		response_, _err = dara.DoRequest(request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -1803,13 +1878,50 @@ func (client *Client) CheckConfig(config *openapiutil.Config) (_err error) {
 // set gateway client
 //
 // @param spi - .
+func (client *Client) userAgentMetadata(request *openapiutil.OpenApiRequest) (endpointSource, productVersion *string) {
+	attributeMapSnapshotMutex.Lock()
+	defer attributeMapSnapshotMutex.Unlock()
+	endpointSource = dara.String("u")
+	if request != nil && dara.StringValue(request.EndpointOverride) != "" {
+		endpointSource = dara.String("p")
+	} else if client.AttributeMap != nil {
+		if source := dara.StringValue(client.AttributeMap.Key["endpointSource"]); source == "p" || source == "l" || source == "s" || source == "u" {
+			endpointSource = dara.String(source)
+		}
+	}
+	if dara.StringValue(endpointSource) == "u" && dara.StringValue(client.Endpoint) == "" &&
+		(dara.StringValue(client.ProductId) != "" || dara.StringValue(client.EndpointRule) != "" || len(client.EndpointMap) > 0) {
+		// POP resolves productId/endpointRule/endpointMap locally before returning the endpoint.
+		endpointSource = dara.String("l")
+	}
+	if client.AttributeMap != nil && dara.StringValue(client.AttributeMap.Key["productVersion"]) != "" {
+		productVersion = client.AttributeMap.Key["productVersion"]
+	}
+	return endpointSource, productVersion
+}
+
+func (client *Client) applyUserAgent(request *openapiutil.OpenApiRequest, headers map[string]*string, asyncCall, authType *string, credentialModel interface{}) {
+	endpointSource, productVersion := client.userAgentMetadata(request)
+	useragent.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(headers, client.UserAgent, client.DisableSdkUserAgentInsights, asyncCall, authType,
+		useragent.CredentialSnapshotType(credentialModel), useragent.CredentialModelPath(credentialModel), endpointSource, productVersion)
+}
+
 func (client *Client) endpointForRequest(request *openapiutil.OpenApiRequest) (*string, error) {
 	endpoint := client.Endpoint
 	if request != nil && dara.StringValue(request.EndpointOverride) != "" {
 		endpoint = request.EndpointOverride
 	}
-	attributes := client.attributeMapWithEndpointSuffix()
-	suffix := strings.ToLower(strings.TrimSpace(dara.StringValue(attributes.Key["endpointSuffix"])))
+	attributeMapSnapshotMutex.Lock()
+	var configuredSuffix *string
+	if client.AttributeMap != nil {
+		configuredSuffix = cloneString(client.AttributeMap.Key["endpointSuffix"])
+	}
+	endpoint = cloneString(endpoint)
+	attributeMapSnapshotMutex.Unlock()
+	suffix := strings.ToLower(strings.TrimSpace(dara.StringValue(configuredSuffix)))
+	if suffix == "" {
+		suffix = strings.ToLower(strings.TrimSpace(dara.StringValue(client.EndpointSuffix)))
+	}
 	if suffix == "" {
 		suffix = strings.ToLower(strings.TrimSpace(os.Getenv("ALIBABA_CLOUD_ENDPOINT_SUFFIX")))
 	}
@@ -1823,7 +1935,31 @@ func (client *Client) endpointForRequest(request *openapiutil.OpenApiRequest) (*
 	return endpoint, nil
 }
 
+func (client *Client) sharedAttributeMap() *spi.AttributeMap {
+	attributeMapSnapshotMutex.Lock()
+	defer attributeMapSnapshotMutex.Unlock()
+	if client.AttributeMap == nil {
+		client.AttributeMap = &spi.AttributeMap{}
+	}
+	return client.AttributeMap
+}
+
+func (client *Client) prepareAttributeMaps(before, request *spi.AttributeMap) {
+	if before.Key == nil {
+		before.Key = map[string]*string{}
+	}
+	if request.Key == nil {
+		request.Key = map[string]*string{}
+	}
+	if strings.TrimSpace(dara.StringValue(request.Key["endpointSuffix"])) == "" && dara.StringValue(client.EndpointSuffix) != "" {
+		before.Key["endpointSuffix"] = cloneString(client.EndpointSuffix)
+		request.Key["endpointSuffix"] = cloneString(client.EndpointSuffix)
+	}
+}
+
 func (client *Client) attributeMapWithEndpointSuffix() *spi.AttributeMap {
+	attributeMapSnapshotMutex.Lock()
+	defer attributeMapSnapshotMutex.Unlock()
 	attributeMap := client.AttributeMap
 	if dara.IsNil(attributeMap) {
 		attributeMap = &spi.AttributeMap{}
@@ -1855,6 +1991,157 @@ func (client *Client) attributeMapWithEndpointSuffix() *spi.AttributeMap {
 	}
 }
 
+func requestUserAgent(headers map[string]*string) *string {
+	for key, value := range headers {
+		if strings.EqualFold(key, "user-agent") {
+			return value
+		}
+	}
+	return nil
+}
+
+func requestHost(headers map[string]*string) *string {
+	// Tea's transport selects the exact lowercase host key. Looking at another
+	// casing here can calibrate against an authority that is not actually sent.
+	return headers["host"]
+}
+
+func cloneString(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	return dara.String(dara.StringValue(value))
+}
+
+func userAgentMatchesSnapshot(headers map[string]*string, expected *string) bool {
+	if expected == nil {
+		return false
+	}
+	matched := false
+	for key, value := range headers {
+		if strings.EqualFold(key, "user-agent") {
+			matched = true
+			if value == nil || dara.StringValue(value) != dara.StringValue(expected) {
+				return false
+			}
+		}
+	}
+	return matched
+}
+
+func endpointAuthorityEqual(left, right *string) bool {
+	return canonicalEndpointAuthority(dara.StringValue(left)) == canonicalEndpointAuthority(dara.StringValue(right))
+}
+
+func canonicalEndpointAuthority(authority string) string {
+	authority = strings.ToLower(strings.TrimSpace(authority))
+	host, port := authority, ""
+	if strings.HasPrefix(authority, "[") {
+		if closing := strings.Index(authority, "]"); closing >= 0 {
+			host, port = authority[:closing+1], authority[closing+1:]
+		}
+	} else if colon := strings.LastIndex(authority, ":"); colon >= 0 && strings.Count(authority, ":") == 1 {
+		host, port = authority[:colon], authority[colon:]
+	}
+	return strings.TrimSuffix(host, ".") + port
+}
+
+func applyUserAgentEndpointSource(request *spi.InterceptorContextRequest, expected, endpointSource *string) {
+	if request == nil || request.Headers == nil || !userAgentMatchesSnapshot(request.Headers, expected) {
+		return
+	}
+	useragent.ApplyUserAgentEndpointSource(request.Headers, endpointSource)
+	if dara.StringValue(request.UserAgent) == dara.StringValue(expected) {
+		request.UserAgent = requestUserAgent(request.Headers)
+	}
+}
+
+func cloneAttributeMap(attributeMap *spi.AttributeMap) *spi.AttributeMap {
+	clone := &spi.AttributeMap{}
+	if attributeMap.Key != nil {
+		clone.Key = map[string]*string{}
+		for name, value := range attributeMap.Key {
+			if value != nil {
+				clone.Key[name] = dara.String(dara.StringValue(value))
+			} else {
+				clone.Key[name] = nil
+			}
+		}
+	}
+	if attributeMap.Attributes != nil {
+		clone.Attributes = map[string]interface{}{}
+		for name, value := range attributeMap.Attributes {
+			clone.Attributes[name] = value
+		}
+	}
+	return clone
+}
+
+var attributeMapSnapshotMutex sync.Mutex
+var rpcHeadersMutex sync.Mutex
+
+func isolateAttributeMap(source *spi.AttributeMap) (before, request *spi.AttributeMap) {
+	attributeMapSnapshotMutex.Lock()
+	defer attributeMapSnapshotMutex.Unlock()
+	return cloneAttributeMap(source), cloneAttributeMap(source)
+}
+
+func attributeValuesEqual(left, right interface{}) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	leftType := reflect.TypeOf(left)
+	if leftType != reflect.TypeOf(right) {
+		return false
+	}
+	if leftType.Kind() == reflect.Func {
+		leftValue, rightValue := reflect.ValueOf(left), reflect.ValueOf(right)
+		if leftValue.IsNil() || rightValue.IsNil() {
+			return leftValue.IsNil() && rightValue.IsNil()
+		}
+		// DeepEqual treats every non-nil function as unequal, including an untouched callback.
+		// Pointer reports the entry PC, so distinct closures can compare equal.
+		// Cloning the interface preserves the original function value itself.
+		return leftValue == rightValue
+	}
+	return reflect.DeepEqual(left, right)
+}
+
+func mergeAttributeMap(source, before, request *spi.AttributeMap) {
+	attributeMapSnapshotMutex.Lock()
+	defer attributeMapSnapshotMutex.Unlock()
+	if source.Key == nil {
+		source.Key = map[string]*string{}
+	}
+	for name := range before.Key {
+		if name != "endpointSource" {
+			if _, exists := request.Key[name]; !exists {
+				delete(source.Key, name)
+			}
+		}
+	}
+	for name, value := range request.Key {
+		beforeValue, existed := before.Key[name]
+		if name != "endpointSource" && (!existed || !reflect.DeepEqual(value, beforeValue)) {
+			source.Key[name] = value
+		}
+	}
+	if source.Attributes == nil && request.Attributes != nil {
+		source.Attributes = map[string]interface{}{}
+	}
+	for name := range before.Attributes {
+		if _, exists := request.Attributes[name]; !exists {
+			delete(source.Attributes, name)
+		}
+	}
+	for name, value := range request.Attributes {
+		beforeValue, existed := before.Attributes[name]
+		if !existed || !attributeValuesEqual(value, beforeValue) {
+			source.Attributes[name] = value
+		}
+	}
+}
+
 func (client *Client) SetGatewayClient(spi spi.ClientInterface) (_err error) {
 	client.Spi = spi
 	return _err
@@ -1866,6 +2153,8 @@ func (client *Client) SetGatewayClient(spi spi.ClientInterface) (_err error) {
 //
 // @param headers - headers for debug, this header can be used only once.
 func (client *Client) SetRpcHeaders(headers map[string]*string) (_err error) {
+	rpcHeadersMutex.Lock()
+	defer rpcHeadersMutex.Unlock()
 	client.Headers = headers
 	return _err
 }
@@ -1874,6 +2163,8 @@ func (client *Client) SetRpcHeaders(headers map[string]*string) (_err error) {
 //
 // get RPC header for debug
 func (client *Client) GetRpcHeaders() (_result map[string]*string, _err error) {
+	rpcHeadersMutex.Lock()
+	defer rpcHeadersMutex.Unlock()
 	headers := client.Headers
 	client.Headers = nil
 	_result = headers
@@ -1956,7 +2247,8 @@ func (client *Client) PostOSSObjectWithURL(ossPrivateUrl *string, bucketName *st
 			"content-type": dara.String("multipart/form-data; boundary=" + boundary),
 		}
 		request_.Body = dara.ToFileForm(form, boundary)
-		useragent.ApplyUserAgentWithCredential(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, "n", client.Credential)
+		_, productVersion := client.userAgentMetadata(nil)
+		useragent.ApplyUserAgentWithCredentialAndMetadata(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, "n", client.Credential, dara.String("p"), productVersion)
 		response_, _err = dara.DoRequest(request_, _runtime)
 		if _err != nil {
 			retriesAttempted++

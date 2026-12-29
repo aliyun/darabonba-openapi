@@ -34,7 +34,11 @@ let package = Package(
                         .product(name: "AlibabacloudGatewaySPI", package: "alibabacloud-gateway-spi"),
                         .product(name: "DarabonbaXML", package: "tea-xml"),
                         .product(name: "TeaFileForm", package: "tea-fileform")
-                    ]),
+                    ],
+                    path: ".",
+                    exclude: ["Tests", "CocoaPods", "ChangeLog.md", "README.md", "README-CN.md", "LICENSE", "Cartfile", "Podfile"],
+                    sources: ["Sources/AlibabacloudOpenApi"],
+                    resources: [.copy("AlibabacloudOpenApi.podspec")]),
             .testTarget(
                     name: "AlibabacloudOpenApiTests",
                     dependencies: [

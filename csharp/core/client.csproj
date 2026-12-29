@@ -7,7 +7,7 @@
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <AssemblyName>AlibabaCloud.OpenApiClient</AssemblyName>
-    <Version>0.2.4</Version>
+    <Version>0.2.5</Version>
     <LangVersion>5</LangVersion>
     <Authors>Alibaba Cloud</Authors>
     <Description>Alibaba Cloud OpenApi SDK Library for .NET</Description>
@@ -44,4 +44,15 @@
     <PackageReference Include="AlibabaCloud.GatewaySpi" Version="0.0.3"/>
     <PackageReference Include="Darabonba" Version="1.0.3"/>
   </ItemGroup>
+  <!-- Keep the assembly identity in AssemblyInfo.cs independent of the NuGet release. -->
+  <Target Name="OpenApiCoreRelease" BeforeTargets="CoreCompile" Condition="'$(GenerateAssemblyInfo)' == 'false' And '$(PackageVersion)' != ''">
+    <ItemGroup>
+      <CoreReleaseInfo Include="System.Reflection.AssemblyInformationalVersionAttribute">
+        <_Parameter1>$(PackageVersion)</_Parameter1>
+      </CoreReleaseInfo>
+    </ItemGroup>
+    <WriteCodeFragment Language="C#" AssemblyAttributes="@(CoreReleaseInfo)" OutputFile="$(IntermediateOutputPath)CoreReleaseInfo.g.cs">
+      <Output TaskParameter="OutputFile" ItemName="Compile"/>
+    </WriteCodeFragment>
+  </Target>
 </Project>

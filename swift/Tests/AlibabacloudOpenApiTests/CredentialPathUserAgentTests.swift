@@ -15,14 +15,16 @@ final class CredentialPathUserAgentTests: XCTestCase {
         return ua
     }()
 
-    private func expectedUserAgent(cp: String) -> String {
-        defaultPrefix + " acua/0.5.0 (" + Utils.formatUserAgentFields([
+    private func expectedUserAgent(cp: String, endpointSource: String = "p") -> String {
+        defaultPrefix + " acua/1.0.0 (" + Utils.formatUserAgentFields([
             "l": "Swift/" + Utils.swiftToolchainVersion,
             "d": "openapi-core@\(Utils.openApiCoreVersion)",
             "sg": "2",
             "a": Utils.detectedAgents(),
             "ac": "y",
             "cp": cp,
+            "ep": endpointSource,
+            "pv": "n",
         ]) + ")"
     }
 
@@ -196,7 +198,7 @@ final class CredentialPathUserAgentTests: XCTestCase {
         let userAgent = client._getUserAgentValue("AK", nil,
                                                   credentialPath: signing.path,
                                                   credentialTypeOverride: signing.type)
-        XCTAssertEqual(userAgent, expectedUserAgent(cp: "e,a,r,t"))
+        XCTAssertEqual(userAgent, expectedUserAgent(cp: "e,a,r,t", endpointSource: "u"))
     }
 
     /// Without a path on the model the block degrades to the model's actual
@@ -216,7 +218,7 @@ final class CredentialPathUserAgentTests: XCTestCase {
         let userAgent = client._getUserAgentValue("AK", nil,
                                                   credentialPath: signing.path,
                                                   credentialTypeOverride: signing.type)
-        XCTAssertEqual(userAgent, expectedUserAgent(cp: "u,r,t"))
+        XCTAssertEqual(userAgent, expectedUserAgent(cp: "u,r,t", endpointSource: "u"))
     }
 
     /// A snapshot without signing fields must fail safely instead of falling
@@ -362,10 +364,10 @@ final class CredentialPathUserAgentTests: XCTestCase {
         }
         XCTAssertEqual(observations.count, 2, "\(observations)")
         XCTAssertTrue(observations.contains {
-            $0.0 == expectedUserAgent(cp: "e,a,r,t") && $0.1 == "ak-a"
+            $0.0 == expectedUserAgent(cp: "e,a,r,t", endpointSource: "u") && $0.1 == "ak-a"
         }, "\(observations)")
         XCTAssertTrue(observations.contains {
-            $0.0 == expectedUserAgent(cp: "e,o,w,t") && $0.1 == "ak-b"
+            $0.0 == expectedUserAgent(cp: "e,o,w,t", endpointSource: "u") && $0.1 == "ak-b"
         }, "\(observations)")
     }
 
@@ -381,7 +383,7 @@ final class CredentialPathUserAgentTests: XCTestCase {
                                              securityToken: "token", credentialPath: nil)
         var headers: [String: String] = [:]
         client.applyCredentialSnapshotUserAgent(&headers, "AK", signing)
-        XCTAssertEqual(headers["user-agent"], expectedUserAgent(cp: "u,t"))
+        XCTAssertEqual(headers["user-agent"], expectedUserAgent(cp: "u,t", endpointSource: "u"))
     }
 
     /// The SPI branch re-resolves the official block from the snapshot the
@@ -408,7 +410,7 @@ final class CredentialPathUserAgentTests: XCTestCase {
         client.refreshCredentialPathUserAgent(&headers, "AK")
         XCTAssertEqual(readCounter.count, 1, "SPI path reads the signing snapshot exactly once")
         XCTAssertEqual(acquireCounter.count, 0, "SPI path must not acquire credentials again")
-        XCTAssertEqual(headers["user-agent"], expectedUserAgent(cp: "e,a,r,t"))
+        XCTAssertEqual(headers["user-agent"], expectedUserAgent(cp: "e,a,r,t", endpointSource: "u"))
     }
 
     /// The path of the credential that signed this request wins over the shared
@@ -422,7 +424,7 @@ final class CredentialPathUserAgentTests: XCTestCase {
         let signing = CredentialPathSnapshot(credentialPath: "e,a,r,t")
         var headers: [String: String] = [:]
         client.applyCredentialSnapshotUserAgent(&headers, "AK", signing)
-        XCTAssertEqual(headers["user-agent"], expectedUserAgent(cp: "e,a,r,t"))
+        XCTAssertEqual(headers["user-agent"], expectedUserAgent(cp: "e,a,r,t", endpointSource: "u"))
     }
 
     /// The SPI backfill receives the credential object the gateway signed with,
@@ -436,7 +438,7 @@ final class CredentialPathUserAgentTests: XCTestCase {
         let signing = CredentialPathSnapshot(credentialPath: "e,o,w,t")
         var headers = ["user-agent": client._getUserAgentValue("AK")]
         client.refreshCredentialPathUserAgent(&headers, "AK", signing)
-        XCTAssertEqual(headers["user-agent"], expectedUserAgent(cp: "e,o,w,t"))
+        XCTAssertEqual(headers["user-agent"], expectedUserAgent(cp: "e,o,w,t", endpointSource: "u"))
     }
 
     /// Two clients with different acquisition paths running together must each
@@ -527,7 +529,9 @@ final class CredentialPathUserAgentTests: XCTestCase {
             "autoretry": false, "connectTimeout": 2000, "readTimeout": 2000
         ]))
         let seen = box.value ?? ""
-        XCTAssertTrue(seen.hasPrefix(defaultPrefix + " acua/0.5.0 ("), seen)
+        XCTAssertTrue(seen.hasPrefix(defaultPrefix + " acua/1.0.0 ("), seen)
+        XCTAssertTrue(seen.contains("ep=p"), seen)
+        XCTAssertTrue(seen.contains("pv=n"), seen)
         XCTAssertTrue(seen.contains("cp=e,a,r,t"), seen)
         XCTAssertTrue(seen.hasSuffix(" acuc/0.1 (request-caller)"), seen)
         let wireHeaders = headersBox.value.lowercased()

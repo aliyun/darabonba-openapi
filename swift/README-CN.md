@@ -12,12 +12,14 @@
 
 ## 安装
 
+从 Core 1.2.0 起，新生成的产品客户端会在解析服务地址后登记产品版本和地址来源。先发布 Core，再升级产品 SDK。仅升级 Core 时，已有产品包保留原有 User-Agent 格式。
+
 ### CocoaPods
 
 [CocoaPods](https://cocoapods.org) 是 Cocoa 项目管理工具。请访问其官方网站获取关于 CocoaPods 的使用和安装说明。要使用 CocoaPods 将 `AlibabacloudOpenApi` 集成到你的 Xcode 项目中，需要在 `Podfile` 中定义以下内容:
 
 ```ruby
-pod 'AlibabacloudOpenApi', '~> 1.0.0'
+pod 'AlibabacloudOpenApi', '~> 1.2.0'
 ```
 
 要从 Git 安装 `AlibabaCloudCredentials` 1.0.4，请在应用 `Podfile` 的同一 `target` 中添加下方的凭证库声明。如果使用当前版本的 `AlibabacloudOpenApi`，也要加上后两项。将 [TeaFileForm.podspec](CocoaPods/TeaFileForm.podspec) 复制到应用 `Podfile` 所在目录的 `CocoaPods/` 子目录，然后运行 `pod install`。这个 podspec 从官方 `1.0.4` 标签下载 `TeaFileForm`，并按 SwiftPM 的版本范围允许使用 `Tea` 1.1.0。
@@ -39,7 +41,7 @@ pod 'TeaFileForm', :podspec => 'CocoaPods/TeaFileForm.podspec'
 要使用 [Carthage](https://github.com/Carthage/Carthage) 将 Tea 集成到你的 Xcode 项目中，需要在 `Cartfile` 中定义以下内容:
 
 ```ogdl
-github "alibabacloud-sdk-swift/darabonba-openapi" "1.0.0"
+github "alibabacloud-sdk-swift/darabonba-openapi" "1.2.0"
 ```
 
 ### Swift 包管理工具
@@ -48,7 +50,7 @@ github "alibabacloud-sdk-swift/darabonba-openapi" "1.0.0"
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/alibabacloud-sdk-swift/darabonba-openapi.git", from: "1.0.0")
+    .package(url: "https://github.com/alibabacloud-sdk-swift/darabonba-openapi.git", from: "1.2.0")
 ]
 ```
 

@@ -1,7 +1,11 @@
 using AlibabaCloud.OpenApiClient.Internal;
+using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Threading.Tasks;
+using AlibabaCloud.GatewaySpi.Models;
 using AlibabaCloud.OpenApiClient;
+using AlibabaCloud.OpenApiClient.Models;
 using OpenApiClientUnitTests.Mock;
 using Xunit;
 
@@ -15,8 +19,10 @@ namespace OpenApiClientUnitTests
 
         private static string BlockWith(string asyncCall)
         {
-            return " " + UseragentClient.UserAgentAcuaPrefix + " (" +
-                UseragentClient.FormatUserAgentFields(UseragentClient.OfficialUserAgentFields(asyncCall, "anonymous", null)) + ")";
+            var fields = UseragentClient.OfficialUserAgentFields(asyncCall, "anonymous", null);
+            fields["ep"] = "u";
+            return " " + UseragentClient.UserAgentAcuaPhase2Prefix + " (" +
+                UseragentClient.FormatUserAgentFields(fields) + ")";
         }
 
         [Fact]
@@ -432,6 +438,1161 @@ namespace OpenApiClientUnitTests
             Assert.Equal("%01", UseragentClient.EncodeUserAgentCaller("\u0001"));
             Assert.Equal("%7F", UseragentClient.EncodeUserAgentCaller("\u007F"));
             Assert.Equal("A", UseragentClient.EncodeUserAgentCaller("A"));
+        }
+
+        [Fact]
+        public void Phase2MetadataIsOptionalAndPreservesCallerAndCredentialFields()
+        {
+            var headers = new Dictionary<string, string> { { "User-Agent", "caller-ua" } };
+            UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(headers, "configured", false,
+                "n", "AK", "sts", "p,t", "l", "1.2.3");
+            Assert.Single(headers);
+            var wire = headers["user-agent"];
+            Assert.Contains(" acua/1.0.0 (", wire);
+            Assert.Contains(";ac=n;", wire);
+            Assert.Contains(";cp=p,t;", wire);
+            Assert.Contains(";ep=l;", wire);
+            Assert.Contains(";pv=1.2.3;", wire);
+            Assert.DoesNotContain("f=", wire);
+            Assert.EndsWith(" acuc/0.1 (caller-ua)", wire);
+
+            var legacy = new Dictionary<string, string>();
+            UseragentClient.ApplyUserAgentForAuthTypeWithSnapshot(legacy, "configured", false,
+                "n", "AK", "sts", "p,t");
+            Assert.Contains(" acua/0.5.0 (", legacy["user-agent"]);
+            Assert.DoesNotContain("ep=", legacy["user-agent"]);
+            Assert.DoesNotContain("pv=", legacy["user-agent"]);
+
+            var disabled = new Dictionary<string, string> { { "User-Agent", "caller-ua" } };
+            UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(disabled, "configured", true,
+                "n", "AK", "sts", "p,t", "l", "1.2.3");
+            Assert.Equal(Utils.GetUserAgent("caller-ua"), disabled["user-agent"]);
+
+            var unknown = new Dictionary<string, string>();
+            UseragentClient.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(unknown, "", false,
+                "n", "Anonymous", null, null, "invalid", "");
+            Assert.Contains("acua/1.0.0", unknown["user-agent"]);
+            Assert.Contains(";ep=u;", unknown["user-agent"]);
+            Assert.DoesNotContain("pv=", unknown["user-agent"]);
+        }
+
+        [Fact]
+        public void ConstructorMetadataDistinguishesDirectAndUnmarkedClients()
+        {
+            var direct = AttributeMapOf(new Client(new Config { Endpoint = "explicit.example" }));
+            Assert.Equal("n", direct.Key["productVersion"]);
+            Assert.Equal("p", direct.Key["endpointSource"]);
+
+            direct = AttributeMapOf(new Client(new Config()));
+            Assert.Equal("n", direct.Key["productVersion"]);
+            Assert.Equal("u", direct.Key["endpointSource"]);
+
+            var unmarked = new TestClient(new Config { Endpoint = "explicit.example" });
+            Assert.NotNull(unmarked.AttributeMap);
+            Assert.NotNull(unmarked.AttributeMap.Key);
+            Assert.Empty(unmarked.AttributeMap.Key);
+        }
+
+        [Fact]
+        public async Task DirectAndGeneratedRequestsEmitPhase2Metadata()
+        {
+            using (var server = new MockHttpServer())
+            {
+                var directConfig = TestFixtures.CreateAnonymousConfig();
+                directConfig.Protocol = "HTTP";
+                directConfig.Endpoint = server.Endpoint;
+                directConfig.UserAgent = "direct-caller";
+                var direct = new Client(directConfig);
+                var directResult = direct.DoRPCRequest("TestAPI", "2022-06-01", "HTTPS", "POST", "Anonymous", "json",
+                    TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                var directWire = TestFixtures.GetHeader(TestFixtures.GetHeaders(directResult), "user-agent");
+                Assert.Contains("acua/1.0.0", directWire);
+                Assert.Contains(";ac=n;", directWire);
+                var release = typeof(Client).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+                Assert.NotNull(release);
+                Assert.Contains(";d=openapi-core@" + release.InformationalVersion + ";", directWire);
+                Assert.Contains(";ep=p;", directWire);
+                Assert.Contains(";pv=n;", directWire);
+                Assert.DoesNotContain("f=", directWire);
+                Assert.EndsWith(" acuc/0.1 (direct-caller)", directWire);
+
+                var generatedConfig = TestFixtures.CreateAnonymousConfig();
+                generatedConfig.Protocol = "HTTP";
+                generatedConfig.Endpoint = server.Endpoint;
+                generatedConfig.UserAgent = "product-caller";
+                var generated = new GeneratedProductClient(generatedConfig, null);
+                var generatedResult = generated.DoRPCRequest("TestAPI", "2022-06-01", "HTTPS", "POST", "Anonymous", "json",
+                    TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                var generatedWire = TestFixtures.GetHeader(TestFixtures.GetHeaders(generatedResult), "user-agent");
+                Assert.Contains("acua/1.0.0", generatedWire);
+                Assert.Contains(";ac=n;", generatedWire);
+                Assert.Contains(";ep=p;", generatedWire);
+                Assert.Contains(";pv=1.2.3;", generatedWire);
+                Assert.EndsWith(" acuc/0.1 (product-caller)", generatedWire);
+
+                generatedResult = await generated.DoRPCRequestAsync("TestAPI", "2022-06-01", "HTTPS", "POST", "Anonymous", "json",
+                    TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                generatedWire = TestFixtures.GetHeader(TestFixtures.GetHeaders(generatedResult), "user-agent");
+                Assert.Contains("acua/1.0.0", generatedWire);
+                Assert.Contains(";ac=y;", generatedWire);
+                Assert.Contains(";ep=p;", generatedWire);
+                Assert.Contains(";pv=1.2.3;", generatedWire);
+            }
+        }
+
+        [Fact]
+        public void GeneratedProductUsesResolvedLocalEndpoint()
+        {
+            using (var server = new MockHttpServer())
+            {
+                var config = TestFixtures.CreateAnonymousConfig();
+                config.Protocol = "HTTP";
+                var client = new GeneratedProductClient(config, server.Endpoint);
+                var result = client.DoRPCRequest("TestAPI", "2022-06-01", "HTTPS", "POST", "Anonymous", "json",
+                    TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                var wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Contains(";ep=l;", wire);
+                Assert.Contains(";pv=1.2.3;", wire);
+            }
+        }
+
+        [Theory]
+        [InlineData(false, "u")]
+        [InlineData(true, "p")]
+        public void UnmarkedSubclassOmitsVersionAndHonorsRequestEndpointOverride(bool overrideEndpoint, string expectedSource)
+        {
+            using (var server = new MockHttpServer())
+            {
+                var config = TestFixtures.CreateAnonymousConfig();
+                config.Protocol = "HTTP";
+                config.Endpoint = overrideEndpoint ? null : server.Endpoint;
+                var client = new TestClient(config);
+                var request = TestFixtures.CreateOpenApiRequest();
+                request.EndpointOverride = overrideEndpoint ? server.Endpoint : null;
+                var result = client.DoRPCRequest("TestAPI", "2022-06-01", "HTTPS", "POST", "Anonymous", "json",
+                    request, TestFixtures.CreateRuntimeOptions());
+                var wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Contains("acua/1.0.0", wire);
+                Assert.Contains(";ep=" + expectedSource + ";", wire);
+                Assert.DoesNotContain("pv=", wire);
+            }
+        }
+
+        [Fact]
+        public async Task SpiFinalEndpointIsUnknownUnlessExplicitlySpiSourced()
+        {
+            using (var server = new MockHttpServer())
+            {
+                var directConfig = SpiConfig(null);
+                var direct = new Client(directConfig);
+                direct.SetGatewayClient(new EndpointChangingSpi(server.Endpoint, null));
+                var directResult = direct.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                var directWire = TestFixtures.GetHeader(TestFixtures.GetHeaders(directResult), "user-agent");
+                Assert.Contains("acua/1.0.0", directWire);
+                Assert.Contains(";ac=n;", directWire);
+                Assert.Contains(";ep=u;", directWire);
+                Assert.Contains(";pv=n;", directWire);
+
+                var generatedConfig = SpiConfig("initial.invalid");
+                generatedConfig.UserAgent = "configured";
+                var generated = new GeneratedProductClient(generatedConfig, null);
+                generated.SetGatewayClient(new EndpointChangingSpi(server.Endpoint, "s"));
+                var request = TestFixtures.CreateOpenApiRequest();
+                request.Headers["User-Agent"] = "request-caller";
+                var generatedResult = await generated.CallApiAsync(RpcParameters(), request, TestFixtures.CreateRuntimeOptions());
+                var generatedWire = TestFixtures.GetHeader(TestFixtures.GetHeaders(generatedResult), "user-agent");
+                Assert.Contains(";ac=y;", generatedWire);
+                Assert.Contains(";ep=s;", generatedWire);
+                Assert.Contains(";pv=1.2.3;", generatedWire);
+                Assert.EndsWith(" acuc/0.1 (request-caller)", generatedWire);
+                Assert.Equal(1, generatedWire.Split(new[] { "acua/1.0.0" }, StringSplitOptions.None).Length - 1);
+                Assert.Equal(1, generatedWire.Split(new[] { "acuc/0.1" }, StringSplitOptions.None).Length - 1);
+            }
+        }
+
+        [Fact]
+        public async Task SpiLocationSourceIsRequestScopedAndDoesNotLeak()
+        {
+            using (var server = new MockHttpServer())
+            {
+                var staleClient = new Client(SpiConfig("initial.invalid"));
+                var staleMap = AttributeMapOf(staleClient);
+                staleMap.Key["endpointSource"] = "s";
+                staleClient.SetGatewayClient(new EndpointChangingSpi(server.Endpoint, null));
+                var result = staleClient.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                var wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Contains(";ep=u;", wire);
+                Assert.Equal("s", staleMap.Key["endpointSource"]);
+
+                var client = new Client(SpiConfig(server.Endpoint));
+                var map = AttributeMapOf(client);
+                map.Key["endpointSource"] = "l";
+                map.Key["productVersion"] = "1.2.3";
+                client.SetGatewayClient(new EndpointChangingSpi(server.Endpoint, "s"));
+                result = await client.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Contains(";ep=s;", wire);
+                Assert.Equal("l", map.Key["endpointSource"]);
+                client.SetGatewayClient(new EndpointChangingSpi(server.Endpoint, null));
+                result = await client.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Contains(";ep=l;", wire);
+                Assert.Contains(";pv=1.2.3;", wire);
+            }
+        }
+
+        [Theory]
+        [InlineData(false, false, false)]
+        [InlineData(false, true, false)]
+        [InlineData(true, false, false)]
+        [InlineData(true, true, false)]
+        [InlineData(false, false, true)]
+        [InlineData(false, true, true)]
+        [InlineData(true, false, true)]
+        [InlineData(true, true, true)]
+        public async Task SpiCallbacksPreserveStateAndTolerateRebuiltHeaders(bool runAsync, bool clearHeaders, bool sourceOnRequest)
+        {
+            using (var server = new MockHttpServer())
+            {
+                var client = new Client(SpiConfig(server.Endpoint));
+                var map = AttributeMapOf(client);
+                map.Key["endpointSource"] = "l";
+                map.Attributes = new Dictionary<string, object> { { "x-delete-attr", "before" } };
+                var spi = new CallbackStateSpi(clearHeaders, sourceOnRequest);
+                client.SetGatewayClient(spi);
+                for (var index = 0; index < 2; index++)
+                {
+                    var result = runAsync
+                        ? await client.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions())
+                        : client.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                    var wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                    Assert.Contains("acua/1.0.0", wire);
+                    Assert.Contains(";ep=l;", wire);
+                }
+                Assert.Equal(new[] { (string)null, "persisted" }, spi.SeenState);
+                Assert.Equal(2, spi.ConfigurationAgents.Count);
+                Assert.All(spi.ConfigurationAgents, value => Assert.Contains("acua/1.0.0", value));
+                Assert.Equal("persisted", map.Key["x-spi-state"]);
+                Assert.Equal("l", map.Key["endpointSource"]);
+                Assert.Equal(new[] { (string)null, "persisted" }, spi.SeenAttributes);
+                Assert.Equal("persisted", map.Attributes["x-state-attr"]);
+                Assert.False(map.Attributes.ContainsKey("x-delete-attr"));
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task RequestHostChangeCalibratesOnlySdkEndpointSource(bool runAsync)
+        {
+            using (var server = new MockHttpServer())
+            {
+                var client = new Client(SpiConfig("original.invalid"));
+                client.SetGatewayClient(new RequestHostChangingSpi(server.Endpoint));
+                var result = runAsync
+                    ? await client.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions())
+                    : client.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                var wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Contains("acua/1.0.0", wire);
+                Assert.Contains(";ep=u;", wire);
+                Assert.Contains(";pv=n;", wire);
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ConfigurationHostMismatchIsUnknown(bool runAsync)
+        {
+            using (var server = new MockHttpServer())
+            {
+                var client = new Client(SpiConfig("original.invalid"));
+                client.SetGatewayClient(new ConfigurationHostChangingSpi(server.Endpoint));
+                var result = runAsync
+                    ? await client.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions())
+                    : client.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                var wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Contains(";ep=u;", wire);
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task FinalAuthorityEquivalenceAndEmptyConfigurationAreCalibrated(bool runAsync)
+        {
+            using (var server = new MockHttpServer())
+            {
+                var host = server.Endpoint;
+                var equivalentEndpoint = server.Endpoint.Replace("127.0.0.1", "127.0.0.1.");
+                var equivalent = new Client(SpiConfig("original.invalid"));
+                equivalent.SetGatewayClient(new FinalAuthorityRegressionSpi(host, equivalentEndpoint, true, "p"));
+                var result = runAsync
+                    ? await equivalent.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions())
+                    : equivalent.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                var wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Contains(";ep=p;", wire);
+
+                var empty = new Client(SpiConfig(null));
+                AttributeMapOf(empty).Key["endpointSource"] = "l";
+                empty.SetGatewayClient(new FinalAuthorityRegressionSpi(server.Endpoint, null, true, null));
+                result = runAsync
+                    ? await empty.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions())
+                    : empty.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Contains(";ep=u;", wire);
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task GatewayUserAgentOwnershipSurvivesBothCallbackStages(bool runAsync)
+        {
+            using (var server = new MockHttpServer())
+            {
+                const string gatewayUserAgent = "gateway-config acua/1.0.0 (ep=p;pv=n)";
+                var configured = new Client(SpiConfig("original.invalid"));
+                configured.SetGatewayClient(new FinalAuthorityRegressionSpi(
+                    server.Endpoint, null, false, null, gatewayUserAgent));
+                var result = runAsync
+                    ? await configured.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions())
+                    : configured.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                var wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Equal(gatewayUserAgent, wire);
+
+                var mixedSpi = new FinalAuthorityRegressionSpi(
+                    server.Endpoint, null, false, null, null, gatewayUserAgent);
+                var mixed = new Client(SpiConfig("original.invalid"));
+                AttributeMapOf(mixed).Key["endpointSource"] = "p";
+                mixed.SetGatewayClient(mixedSpi);
+                result = runAsync
+                    ? await mixed.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions())
+                    : mixed.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                Assert.Equal(gatewayUserAgent, mixedSpi.ResponseGatewayUserAgent);
+            }
+        }
+
+        [Fact]
+        public async Task ProductIdOnlyLocalEndpointAndExplicitProvidedSourceArePreserved()
+        {
+            using (var server = new MockHttpServer())
+            {
+                var local = new Client(SpiConfig(null));
+                typeof(Client).GetField("_productId", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(local, "test");
+                local.SetGatewayClient(new EndpointChangingSpi(server.Endpoint, null));
+                var result = await local.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                var wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Contains(";ep=l;", wire);
+
+                var provided = new Client(SpiConfig("original.invalid"));
+                provided.SetGatewayClient(new EndpointChangingSpi(server.Endpoint, "p"));
+                result = await provided.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Contains(";ep=p;", wire);
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task InterleavedResponseMergeDoesNotReplayRequestChanges(bool failResponse)
+        {
+            using (var server = new MockHttpServer())
+            {
+                server.BlockRequestHeaderValue = "a";
+                var client = new Client(SpiConfig(server.Endpoint));
+                var map = AttributeMapOf(client);
+                map.Key["x"] = "old";
+                map.Attributes = new Dictionary<string, object> { { "x", "old" } };
+                client.SetGatewayClient(new InterleavedMergeSpi(failResponse));
+                var requestA = TestFixtures.CreateOpenApiRequest();
+                requestA.Headers["x-merge-case"] = "a";
+                var requestB = TestFixtures.CreateOpenApiRequest();
+                requestB.Headers["x-merge-case"] = "b";
+                var runtime = TestFixtures.CreateRuntimeOptions();
+                runtime.Autoretry = false;
+                var pendingA = client.CallApiAsync(RpcParameters(), requestA, runtime);
+                var blocked = await Task.Run(() => server.BlockedRequest.Wait(TimeSpan.FromSeconds(10)));
+                Assert.True(blocked, "request A did not reach the controlled loopback wait");
+                await client.CallApiAsync(RpcParameters(), requestB, runtime);
+                Assert.Equal("B", map.Key["x"]);
+                server.ReleaseBlockedRequest.Set();
+                if (failResponse)
+                {
+                    await Assert.ThrowsAnyAsync<Exception>(() => pendingA);
+                }
+                else
+                {
+                    await pendingA;
+                }
+                Assert.Equal("B", map.Key["x"]);
+                Assert.Equal("B", map.Attributes["x"]);
+                Assert.Equal("p", map.Key["endpointSource"]);
+            }
+        }
+
+        private sealed class FinalAuthorityRegressionSpi : AlibabaCloud.GatewaySpi.Client
+        {
+            private readonly string _host;
+            private readonly string _endpoint;
+            private readonly bool _setEndpoint;
+            private readonly string _source;
+            private readonly string _configurationUserAgent;
+            private readonly string _mixedCaseUserAgent;
+            public string ResponseGatewayUserAgent { get; private set; }
+
+            public FinalAuthorityRegressionSpi(string host, string endpoint, bool setEndpoint, string source,
+                string configurationUserAgent = null, string mixedCaseUserAgent = null)
+            {
+                _host = host;
+                _endpoint = endpoint;
+                _setEndpoint = setEndpoint;
+                _source = source;
+                _configurationUserAgent = configurationUserAgent;
+                _mixedCaseUserAgent = mixedCaseUserAgent;
+            }
+
+            private void Configuration(InterceptorContext context, AttributeMap attributeMap)
+            {
+                if (_setEndpoint)
+                {
+                    context.Configuration.Endpoint = _endpoint;
+                }
+                if (_source != null)
+                {
+                    attributeMap.Key["endpointSource"] = _source;
+                }
+                if (_configurationUserAgent != null)
+                {
+                    context.Request.Headers = new Dictionary<string, string>
+                    {
+                        { "user-agent", _configurationUserAgent }
+                    };
+                    context.Request.UserAgent = _configurationUserAgent;
+                }
+            }
+
+            private void Request(InterceptorContext context)
+            {
+                context.Request.Headers["host"] = _host;
+                if (_mixedCaseUserAgent != null)
+                {
+                    context.Request.Headers = new Dictionary<string, string>
+                    {
+                        { "User-Agent", _mixedCaseUserAgent },
+                        { "user-agent", context.Request.UserAgent },
+                        { "host", _host }
+                    };
+                }
+                else if (_configurationUserAgent == null)
+                {
+                    context.Request.Headers["user-agent"] = context.Request.UserAgent;
+                }
+            }
+
+            private void Response(InterceptorContext context)
+            {
+                ResponseGatewayUserAgent = context.Request.Headers.TryGetValue("User-Agent", out var value) ? value : null;
+            }
+
+            public void ModifyConfiguration(InterceptorContext context, AttributeMap attributeMap) { Configuration(context, attributeMap); }
+            public Task ModifyConfigurationAsync(InterceptorContext context, AttributeMap attributeMap) { Configuration(context, attributeMap); return Task.FromResult(true); }
+            public void ModifyRequest(InterceptorContext context, AttributeMap attributeMap) { Request(context); }
+            public Task ModifyRequestAsync(InterceptorContext context, AttributeMap attributeMap) { Request(context); return Task.FromResult(true); }
+            public void ModifyResponse(InterceptorContext context, AttributeMap attributeMap) { Response(context); }
+            public Task ModifyResponseAsync(InterceptorContext context, AttributeMap attributeMap) { Response(context); return Task.FromResult(true); }
+        }
+
+        private sealed class ConfigurationHostChangingSpi : AlibabaCloud.GatewaySpi.Client
+        {
+            private readonly string _host;
+            public ConfigurationHostChangingSpi(string host) { _host = host; }
+            private void Configuration(InterceptorContext context, AttributeMap attributeMap)
+            {
+                context.Request.Headers["host"] = _host;
+                attributeMap.Key["endpointSource"] = "s";
+            }
+            private static void Request(InterceptorContext context)
+            {
+                context.Request.Headers["user-agent"] = context.Request.UserAgent;
+            }
+            public void ModifyConfiguration(InterceptorContext context, AttributeMap attributeMap) { Configuration(context, attributeMap); }
+            public Task ModifyConfigurationAsync(InterceptorContext context, AttributeMap attributeMap) { Configuration(context, attributeMap); return Task.FromResult(true); }
+            public void ModifyRequest(InterceptorContext context, AttributeMap attributeMap) { Request(context); }
+            public Task ModifyRequestAsync(InterceptorContext context, AttributeMap attributeMap) { Request(context); return Task.FromResult(true); }
+            public void ModifyResponse(InterceptorContext context, AttributeMap attributeMap) { }
+            public Task ModifyResponseAsync(InterceptorContext context, AttributeMap attributeMap) { return Task.FromResult(true); }
+        }
+
+        private sealed class InterleavedMergeSpi : AlibabaCloud.GatewaySpi.Client
+        {
+            private readonly bool _failResponse;
+            public InterleavedMergeSpi(bool failResponse) { _failResponse = failResponse; }
+            private static void Request(InterceptorContext context, AttributeMap attributeMap)
+            {
+                var marker = context.Request.Headers["x-merge-case"].ToUpperInvariant();
+                attributeMap.Key["x"] = marker;
+                attributeMap.Key["key-" + marker] = marker;
+                attributeMap.Attributes["x"] = marker;
+                context.Request.Headers["host"] = context.Configuration.Endpoint;
+                context.Request.Headers["user-agent"] = context.Request.UserAgent;
+            }
+            private void Response(InterceptorContext context)
+            {
+                if (_failResponse && context.Request.Headers["x-merge-case"] == "a")
+                {
+                    throw new InvalidOperationException("response boom");
+                }
+            }
+            public void ModifyConfiguration(InterceptorContext context, AttributeMap attributeMap) { }
+            public Task ModifyConfigurationAsync(InterceptorContext context, AttributeMap attributeMap) { return Task.FromResult(true); }
+            public void ModifyRequest(InterceptorContext context, AttributeMap attributeMap) { Request(context, attributeMap); }
+            public Task ModifyRequestAsync(InterceptorContext context, AttributeMap attributeMap) { Request(context, attributeMap); return Task.FromResult(true); }
+            public void ModifyResponse(InterceptorContext context, AttributeMap attributeMap) { Response(context); }
+            public Task ModifyResponseAsync(InterceptorContext context, AttributeMap attributeMap) { Response(context); return Task.FromResult(true); }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task CaseInsensitiveTransportHostIsUsedForCalibration(bool runAsync)
+        {
+            using (var server = new MockHttpServer())
+            {
+                var client = new Client(SpiConfig("original.invalid"));
+                client.SetGatewayClient(new CaseInsensitiveHostChangingSpi(server.Endpoint));
+                var result = runAsync
+                    ? await client.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions())
+                    : client.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                var wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Contains(";ep=u;", wire);
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task DisabledInsightsNeverCalibrateCallerOwnedOfficialSegment(bool runAsync)
+        {
+            using (var server = new MockHttpServer())
+            {
+                var config = SpiConfig("original.invalid");
+                config.DisableSdkUserAgentInsights = true;
+                config.UserAgent = "caller acua/1.0.0 (ep=p;pv=custom)";
+                var client = new Client(config);
+                client.SetGatewayClient(new FinalAuthorityRegressionSpi(server.Endpoint, server.Endpoint, true, null));
+                var result = runAsync
+                    ? await client.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions())
+                    : client.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                var wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Contains("acua/1.0.0 (ep=p;pv=custom)", wire);
+                Assert.DoesNotContain("acua/1.0.0 (ep=u;pv=custom)", wire);
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task EmptySpiKeyDoesNotBlockSyncOrAsyncRequests(bool runAsync)
+        {
+            using (var server = new MockHttpServer())
+            {
+                var client = new Client(SpiConfig(server.Endpoint));
+                client.SetGatewayClient(new EmptyKeySpi());
+                var result = runAsync
+                    ? await client.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions())
+                    : client.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                Assert.Equal(200, Convert.ToInt32(result["statusCode"]));
+            }
+        }
+
+        [Fact]
+        public void MetadataHelpersCoverNullMapsAndLocalRules()
+        {
+            var client = new Client(SpiConfig(null));
+            var field = typeof(Client).GetField("_attributeMap", BindingFlags.Instance | BindingFlags.NonPublic);
+            var sourceMethod = typeof(Client).GetMethod("UserAgentEndpointSource", BindingFlags.Instance | BindingFlags.NonPublic);
+            var versionMethod = typeof(Client).GetMethod("UserAgentProductVersion", BindingFlags.Instance | BindingFlags.NonPublic);
+            field.SetValue(client, null);
+            Assert.Equal("u", sourceMethod.Invoke(client, new object[] { null }));
+            Assert.Null(versionMethod.Invoke(client, null));
+
+            var map = new AttributeMap { Attributes = new Dictionary<string, object>() };
+            field.SetValue(client, map);
+            Assert.Equal("u", sourceMethod.Invoke(client, new object[] { null }));
+            Assert.Null(versionMethod.Invoke(client, null));
+            map.Key = new Dictionary<string, string> { { "endpointSource", "s" }, { "productVersion", "1.2.3" } };
+            Assert.Equal("s", sourceMethod.Invoke(client, new object[] { null }));
+            Assert.Equal("1.2.3", versionMethod.Invoke(client, null));
+
+            Action<string, object> setField = (name, value) => typeof(Client).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(client, value);
+            setField("_endpoint", null);
+            map.Key["endpointSource"] = "u";
+            setField("_productId", "product");
+            Assert.Equal("l", sourceMethod.Invoke(client, new object[] { null }));
+            setField("_productId", null);
+            setField("_endpointRule", "rule");
+            Assert.Equal("l", sourceMethod.Invoke(client, new object[] { null }));
+            setField("_endpointRule", null);
+            var endpointMap = new Dictionary<string, string>();
+            setField("_endpointMap", endpointMap);
+            Assert.Equal("u", sourceMethod.Invoke(client, new object[] { null }));
+            endpointMap.Add("region", "endpoint");
+            Assert.Equal("l", sourceMethod.Invoke(client, new object[] { null }));
+
+            var merge = typeof(Client).GetMethod("MergeAttributeMap", BindingFlags.Static | BindingFlags.NonPublic);
+            var before = new AttributeMap { Key = null, Attributes = new Dictionary<string, object>() };
+            var request = new AttributeMap
+            {
+                Key = new Dictionary<string, string> { { "x", "merged" } },
+                Attributes = new Dictionary<string, object>()
+            };
+            merge.Invoke(null, new object[] { map, before, request });
+            Assert.Equal("merged", map.Key["x"]);
+        }
+
+        [Fact]
+        public async Task MetadataReadUsesSharedMapMergeLock()
+        {
+            var client = new Client(SpiConfig("configured.invalid"));
+            var mergeLock = typeof(Client).GetField("AttributeMapMergeLock", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+            var read = typeof(Client).GetMethod("UserAgentProductVersion", BindingFlags.Instance | BindingFlags.NonPublic);
+            Task reading;
+            lock (mergeLock)
+            {
+                reading = Task.Run(() => read.Invoke(client, null));
+                Assert.False(reading.Wait(100));
+            }
+            await reading;
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ConcurrentMetadataReadsAndMergesAreSynchronized(bool runAsync)
+        {
+            using (var server = new MockHttpServer())
+            {
+                var client = new Client(SpiConfig(server.Endpoint));
+                client.SetGatewayClient(new InterleavedMergeSpi(false));
+                var tasks = new List<Task>();
+                foreach (var marker in new[] { "a", "b" })
+                {
+                    for (var index = 0; index < 10; index++)
+                    {
+                        tasks.Add(Task.Run(async () =>
+                        {
+                            var request = TestFixtures.CreateOpenApiRequest();
+                            request.Headers["x-merge-case"] = marker;
+                            if (runAsync)
+                            {
+                                await client.CallApiAsync(RpcParameters(), request, TestFixtures.CreateRuntimeOptions());
+                            }
+                            else
+                            {
+                                client.CallApi(RpcParameters(), request, TestFixtures.CreateRuntimeOptions());
+                            }
+                        }));
+                    }
+                }
+                await Task.WhenAll(tasks);
+                var map = AttributeMapOf(client);
+                Assert.Equal("A", map.Key["key-A"]);
+                Assert.Equal("B", map.Key["key-B"]);
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SuffixOverlayMergesStateWithoutPersistingDefault(bool runAsync)
+        {
+            using (var server = new MockHttpServer())
+            {
+                var config = SpiConfig(server.Endpoint);
+                config.EndpointSuffix = "example.net";
+                var client = new Client(config);
+                var map = AttributeMapOf(client);
+                var spi = new CallbackStateSpi(false, false);
+                client.SetGatewayClient(spi);
+                for (var index = 0; index < 2; index++)
+                {
+                    if (runAsync)
+                    {
+                        await client.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                    }
+                    else
+                    {
+                        client.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                    }
+                }
+                Assert.Equal(new[] { (string)null, "persisted" }, spi.SeenState);
+                Assert.Equal("persisted", map.Key["x-spi-state"]);
+                Assert.False(map.Key.ContainsKey("endpointSuffix"));
+            }
+        }
+
+        private sealed class CallbackStateSpi : AlibabaCloud.GatewaySpi.Client
+        {
+            private readonly bool _clearHeaders;
+            private readonly bool _sourceOnRequest;
+            public List<string> SeenState { get; } = new List<string>();
+            public List<string> SeenAttributes { get; } = new List<string>();
+            public List<string> ConfigurationAgents { get; } = new List<string>();
+
+            public CallbackStateSpi(bool clearHeaders, bool sourceOnRequest)
+            {
+                _clearHeaders = clearHeaders;
+                _sourceOnRequest = sourceOnRequest;
+            }
+
+            private void Configuration(InterceptorContext context, AttributeMap attributeMap)
+            {
+                ConfigurationAgents.Add(context.Request.UserAgent);
+                Assert.Equal(context.Request.UserAgent, context.Request.Headers["user-agent"]);
+                SeenState.Add(attributeMap.Key.TryGetValue("x-spi-state", out var state) ? state : null);
+                SeenAttributes.Add(attributeMap.Attributes.TryGetValue("x-state-attr", out var attribute) ? attribute as string : null);
+                if (_clearHeaders)
+                {
+                    context.Request.Headers = new Dictionary<string, string>();
+                }
+            }
+
+            private void Request(InterceptorContext context, AttributeMap attributeMap)
+            {
+                context.Request.Headers = context.Request.Headers ?? new Dictionary<string, string>();
+                context.Request.Headers["host"] = context.Configuration.Endpoint;
+                context.Request.Headers["user-agent"] = context.Request.UserAgent;
+                if (_sourceOnRequest)
+                {
+                    attributeMap.Key["endpointSource"] = "s";
+                }
+            }
+
+            private void Response(AttributeMap attributeMap)
+            {
+                attributeMap.Key["x-spi-state"] = "persisted";
+                attributeMap.Key["endpointSource"] = "s";
+                attributeMap.Attributes["x-state-attr"] = "persisted";
+                attributeMap.Attributes.Remove("x-delete-attr");
+            }
+
+            public void ModifyConfiguration(InterceptorContext context, AttributeMap attributeMap) { Configuration(context, attributeMap); }
+            public Task ModifyConfigurationAsync(InterceptorContext context, AttributeMap attributeMap) { Configuration(context, attributeMap); return Task.FromResult(true); }
+            public void ModifyRequest(InterceptorContext context, AttributeMap attributeMap) { Request(context, attributeMap); }
+            public Task ModifyRequestAsync(InterceptorContext context, AttributeMap attributeMap) { Request(context, attributeMap); return Task.FromResult(true); }
+            public void ModifyResponse(InterceptorContext context, AttributeMap attributeMap) { Response(attributeMap); }
+            public Task ModifyResponseAsync(InterceptorContext context, AttributeMap attributeMap) { Response(attributeMap); return Task.FromResult(true); }
+        }
+
+        private sealed class EmptyKeySpi : AlibabaCloud.GatewaySpi.Client
+        {
+            private static void Clear(AttributeMap attributeMap)
+            {
+                attributeMap.Key = null;
+            }
+            private static void Request(InterceptorContext context)
+            {
+                context.Request.Headers["host"] = context.Configuration.Endpoint;
+                context.Request.Headers["user-agent"] = context.Request.UserAgent;
+            }
+            public void ModifyConfiguration(InterceptorContext context, AttributeMap attributeMap) { Clear(attributeMap); }
+            public Task ModifyConfigurationAsync(InterceptorContext context, AttributeMap attributeMap) { Clear(attributeMap); return Task.FromResult(true); }
+            public void ModifyRequest(InterceptorContext context, AttributeMap attributeMap) { Request(context); Clear(attributeMap); }
+            public Task ModifyRequestAsync(InterceptorContext context, AttributeMap attributeMap) { Request(context); Clear(attributeMap); return Task.FromResult(true); }
+            public void ModifyResponse(InterceptorContext context, AttributeMap attributeMap) { Clear(attributeMap); }
+            public Task ModifyResponseAsync(InterceptorContext context, AttributeMap attributeMap) { Clear(attributeMap); return Task.FromResult(true); }
+        }
+
+        private sealed class CaseInsensitiveHostChangingSpi : AlibabaCloud.GatewaySpi.Client
+        {
+            private readonly string _host;
+            public CaseInsensitiveHostChangingSpi(string host) { _host = host; }
+            private void Request(InterceptorContext context)
+            {
+                context.Request.Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    { "Host", _host },
+                    { "User-Agent", context.Request.UserAgent }
+                };
+            }
+            public void ModifyConfiguration(InterceptorContext context, AttributeMap attributeMap) { }
+            public Task ModifyConfigurationAsync(InterceptorContext context, AttributeMap attributeMap) { return Task.FromResult(true); }
+            public void ModifyRequest(InterceptorContext context, AttributeMap attributeMap) { Request(context); }
+            public Task ModifyRequestAsync(InterceptorContext context, AttributeMap attributeMap) { Request(context); return Task.FromResult(true); }
+            public void ModifyResponse(InterceptorContext context, AttributeMap attributeMap) { }
+            public Task ModifyResponseAsync(InterceptorContext context, AttributeMap attributeMap) { return Task.FromResult(true); }
+        }
+
+        private sealed class RequestHostChangingSpi : AlibabaCloud.GatewaySpi.Client
+        {
+            private readonly string _host;
+            public RequestHostChangingSpi(string host) { _host = host; }
+            private void Request(InterceptorContext context)
+            {
+                context.Request.Headers["host"] = _host;
+                context.Request.Headers["user-agent"] = context.Request.UserAgent;
+            }
+            public void ModifyConfiguration(InterceptorContext context, AttributeMap attributeMap) { }
+            public Task ModifyConfigurationAsync(InterceptorContext context, AttributeMap attributeMap) { return Task.FromResult(true); }
+            public void ModifyRequest(InterceptorContext context, AttributeMap attributeMap) { Request(context); }
+            public Task ModifyRequestAsync(InterceptorContext context, AttributeMap attributeMap) { Request(context); return Task.FromResult(true); }
+            public void ModifyResponse(InterceptorContext context, AttributeMap attributeMap) { }
+            public Task ModifyResponseAsync(InterceptorContext context, AttributeMap attributeMap) { return Task.FromResult(true); }
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task SpiFailuresRestoreSharedEndpointSource(bool runAsync, bool requestFailure)
+        {
+            var client = new Client(SpiConfig("configured.invalid"));
+            var map = AttributeMapOf(client);
+            map.Key["endpointSource"] = "l";
+            map.Key["x"] = "old";
+            map.Attributes = new Dictionary<string, object> { { "x", "old" } };
+            client.SetGatewayClient(new ThrowingSpi(requestFailure));
+            var runtime = TestFixtures.CreateRuntimeOptions();
+            runtime.Autoretry = false;
+            var error = runAsync
+                ? await Record.ExceptionAsync(() => client.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), runtime))
+                : Record.Exception(() => client.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), runtime));
+            Assert.NotNull(error);
+            Assert.Contains("boom", error.Message);
+            Assert.Equal("l", map.Key["endpointSource"]);
+            Assert.Equal("changed", map.Key["x"]);
+            Assert.Equal("changed", map.Attributes["x"]);
+        }
+
+        [Fact]
+        public void MergeAttributeMapDoesNotRestoreUntouchedConcurrentValues()
+        {
+            var source = new AttributeMap
+            {
+                Key = new Dictionary<string, string> { { "endpointSource", "l" }, { "x", "old" } },
+                Attributes = new Dictionary<string, object> { { "x", "old" } }
+            };
+            var copy = typeof(Client).GetMethod("CopyAttributeMap", BindingFlags.Static | BindingFlags.NonPublic);
+            var beforeA = (AttributeMap)copy.Invoke(null, new object[] { source });
+            var requestA = (AttributeMap)copy.Invoke(null, new object[] { source });
+            var beforeB = (AttributeMap)copy.Invoke(null, new object[] { source });
+            var requestB = (AttributeMap)copy.Invoke(null, new object[] { source });
+            requestB.Key["x"] = "new";
+            requestB.Attributes["x"] = "new";
+            var merge = typeof(Client).GetMethod("MergeAttributeMap", BindingFlags.Static | BindingFlags.NonPublic);
+            merge.Invoke(null, new object[] { source, beforeB, requestB });
+            merge.Invoke(null, new object[] { source, beforeA, requestA });
+            Assert.Equal("new", source.Key["x"]);
+            Assert.Equal("new", source.Attributes["x"]);
+            Assert.Equal("l", source.Key["endpointSource"]);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task PropertyOnlyGatewayUserAgentIsPreserved(bool runAsync)
+        {
+            using (var server = new MockHttpServer())
+            {
+                var client = new Client(SpiConfig(server.Endpoint));
+                var gateway = new PropertyUserAgentSpi();
+                client.SetGatewayClient(gateway);
+                var result = runAsync
+                    ? await client.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions())
+                    : client.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), TestFixtures.CreateRuntimeOptions());
+                var wire = TestFixtures.GetHeader(TestFixtures.GetHeaders(result), "user-agent");
+                Assert.Equal("gateway-property", wire);
+                Assert.Single(gateway.Seen);
+            }
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public async Task SpiCanClearAttributesWithoutMaskingCallbackFailure(bool runAsync, bool throwOnRequest)
+        {
+            using (var server = new MockHttpServer())
+            {
+                var client = new Client(SpiConfig(server.Endpoint));
+                var map = AttributeMapOf(client);
+                map.Attributes = new Dictionary<string, object> { { "request-key", "old" } };
+                client.SetGatewayClient(new NullAttributesSpi(throwOnRequest));
+                var runtime = TestFixtures.CreateRuntimeOptions();
+                runtime.Autoretry = false;
+                var error = runAsync
+                    ? await Record.ExceptionAsync(() => client.CallApiAsync(RpcParameters(), TestFixtures.CreateOpenApiRequest(), runtime))
+                    : Record.Exception(() => client.CallApi(RpcParameters(), TestFixtures.CreateOpenApiRequest(), runtime));
+                if (throwOnRequest)
+                {
+                    Assert.NotNull(error);
+                    Assert.Contains("original callback failure", error.Message);
+                }
+                else
+                {
+                    Assert.Null(error);
+                }
+                Assert.False(map.Attributes.ContainsKey("request-key"));
+            }
+        }
+
+        [Fact]
+        public void MergeAttributeMapTreatsNullAttributesAsDeletionAndKeepsConcurrentKeys()
+        {
+            var source = new AttributeMap
+            {
+                Key = new Dictionary<string, string>(),
+                Attributes = new Dictionary<string, object> { { "request-key", "old" }, { "concurrent", "new" } }
+            };
+            var before = new AttributeMap
+            {
+                Key = new Dictionary<string, string>(),
+                Attributes = new Dictionary<string, object> { { "request-key", "old" } }
+            };
+            var request = new AttributeMap { Key = new Dictionary<string, string>(), Attributes = null };
+            var merge = typeof(Client).GetMethod("MergeAttributeMap", BindingFlags.Static | BindingFlags.NonPublic);
+            merge.Invoke(null, new object[] { source, before, request });
+            Assert.False(source.Attributes.ContainsKey("request-key"));
+            Assert.Equal("new", source.Attributes["concurrent"]);
+        }
+
+        [Fact]
+        public void EndpointSourceHelpersCoverLocalRulesAndGuardInputs()
+        {
+            var headers = new Dictionary<string, string> { { "User-Agent", "caller acua/1.0.0 (ep=p;pv=1.2.3)" } };
+            UseragentClient.ApplyUserAgentEndpointSource(headers, "l");
+            Assert.Equal("caller acua/1.0.0 (ep=l;pv=1.2.3)", headers["User-Agent"]);
+            UseragentClient.ApplyUserAgentEndpointSource(headers, "invalid");
+            Assert.Equal("caller acua/1.0.0 (ep=l;pv=1.2.3)", headers["User-Agent"]);
+            UseragentClient.ApplyUserAgentEndpointSource(null, "u");
+
+            var requestHeader = typeof(Client).GetMethod("RequestHeader", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.Null(requestHeader.Invoke(null, new object[] { null, "host" }));
+            var applySource = typeof(Client).GetMethod("ApplyUserAgentEndpointSource", BindingFlags.Static | BindingFlags.NonPublic);
+            applySource.Invoke(null, new object[] { null, "expected", "u" });
+            var mismatched = new InterceptorContext.InterceptorContextRequest
+            {
+                Headers = headers,
+                UserAgent = "different"
+            };
+            applySource.Invoke(null, new object[] { mismatched, "expected", "u" });
+
+            var client = new Client(SpiConfig("configured.invalid"));
+            var map = AttributeMapOf(client);
+            map.Key.Remove("endpointSource");
+            typeof(Client).GetField("_endpoint", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(client, null);
+            typeof(Client).GetField("_endpointRule", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(client, "central");
+            var sourceMethod = typeof(Client).GetMethod("UserAgentEndpointSource", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.Equal("l", sourceMethod.Invoke(client, new object[] { TestFixtures.CreateOpenApiRequest() }));
+            var spiMethod = typeof(Client).GetMethod("UserAgentEndpointSourceForSpi", BindingFlags.Instance | BindingFlags.NonPublic);
+            map.Key["endpointSource"] = "invalid";
+            Assert.Equal("u", spiMethod.Invoke(client, new object[] { TestFixtures.CreateOpenApiRequest(), map, "a", "a", "u" }));
+            map.Key.Remove("endpointSource");
+            Assert.Equal("l", spiMethod.Invoke(client, new object[] { TestFixtures.CreateOpenApiRequest(), map, "a", "b", "l" }));
+        }
+
+        private sealed class ThrowingSpi : AlibabaCloud.GatewaySpi.Client
+        {
+            private readonly bool _requestFailure;
+            public ThrowingSpi(bool requestFailure) { _requestFailure = requestFailure; }
+            private void Configuration(AttributeMap attributeMap)
+            {
+                if (!_requestFailure)
+                {
+                    attributeMap.Key["x"] = "changed";
+                    attributeMap.Attributes["x"] = "changed";
+                    throw new InvalidOperationException("configuration boom");
+                }
+            }
+            private void Request(InterceptorContext context, AttributeMap attributeMap)
+            {
+                if (_requestFailure)
+                {
+                    attributeMap.Key["x"] = "changed";
+                    attributeMap.Attributes["x"] = "changed";
+                    throw new InvalidOperationException("request boom");
+                }
+                context.Request.Headers["host"] = context.Configuration.Endpoint;
+                context.Request.Headers["user-agent"] = context.Request.UserAgent;
+            }
+            public void ModifyConfiguration(InterceptorContext context, AttributeMap attributeMap) { Configuration(attributeMap); }
+            public Task ModifyConfigurationAsync(InterceptorContext context, AttributeMap attributeMap) { Configuration(attributeMap); return Task.FromResult(true); }
+            public void ModifyRequest(InterceptorContext context, AttributeMap attributeMap) { Request(context, attributeMap); }
+            public Task ModifyRequestAsync(InterceptorContext context, AttributeMap attributeMap) { Request(context, attributeMap); return Task.FromResult(true); }
+            public void ModifyResponse(InterceptorContext context, AttributeMap attributeMap) { }
+            public Task ModifyResponseAsync(InterceptorContext context, AttributeMap attributeMap) { return Task.FromResult(true); }
+        }
+
+        private sealed class PropertyUserAgentSpi : AlibabaCloud.GatewaySpi.Client
+        {
+            public List<string> Seen { get; } = new List<string>();
+            private void Configuration(InterceptorContext context)
+            {
+                context.Request.Headers = new Dictionary<string, string>();
+                context.Request.UserAgent = "gateway-property";
+            }
+            private void Request(InterceptorContext context)
+            {
+                Seen.Add(context.Request.UserAgent);
+                context.Request.Headers["host"] = context.Configuration.Endpoint;
+                context.Request.Headers["user-agent"] = context.Request.UserAgent;
+            }
+            public void ModifyConfiguration(InterceptorContext context, AttributeMap attributeMap) { Configuration(context); }
+            public Task ModifyConfigurationAsync(InterceptorContext context, AttributeMap attributeMap) { Configuration(context); return Task.FromResult(true); }
+            public void ModifyRequest(InterceptorContext context, AttributeMap attributeMap) { Request(context); }
+            public Task ModifyRequestAsync(InterceptorContext context, AttributeMap attributeMap) { Request(context); return Task.FromResult(true); }
+            public void ModifyResponse(InterceptorContext context, AttributeMap attributeMap) { }
+            public Task ModifyResponseAsync(InterceptorContext context, AttributeMap attributeMap) { return Task.FromResult(true); }
+        }
+
+        private sealed class NullAttributesSpi : AlibabaCloud.GatewaySpi.Client
+        {
+            private readonly bool _throwOnRequest;
+            public NullAttributesSpi(bool throwOnRequest) { _throwOnRequest = throwOnRequest; }
+            private void Configuration(AttributeMap attributeMap)
+            {
+                attributeMap.Attributes = null;
+            }
+            private void Request(InterceptorContext context, AttributeMap attributeMap)
+            {
+                attributeMap.Attributes = null;
+                if (_throwOnRequest)
+                {
+                    throw new InvalidOperationException("original callback failure");
+                }
+                context.Request.Headers["host"] = context.Configuration.Endpoint;
+                context.Request.Headers["user-agent"] = context.Request.UserAgent;
+            }
+            public void ModifyConfiguration(InterceptorContext context, AttributeMap attributeMap) { Configuration(attributeMap); }
+            public Task ModifyConfigurationAsync(InterceptorContext context, AttributeMap attributeMap) { Configuration(attributeMap); return Task.FromResult(true); }
+            public void ModifyRequest(InterceptorContext context, AttributeMap attributeMap) { Request(context, attributeMap); }
+            public Task ModifyRequestAsync(InterceptorContext context, AttributeMap attributeMap) { Request(context, attributeMap); return Task.FromResult(true); }
+            public void ModifyResponse(InterceptorContext context, AttributeMap attributeMap) { attributeMap.Attributes = null; }
+            public Task ModifyResponseAsync(InterceptorContext context, AttributeMap attributeMap) { attributeMap.Attributes = null; return Task.FromResult(true); }
+        }
+
+        private static AttributeMap AttributeMapOf(Client client)
+        {
+            var field = typeof(Client).GetField("_attributeMap", BindingFlags.Instance | BindingFlags.NonPublic);
+            return (AttributeMap)field.GetValue(client);
+        }
+
+        private static Config SpiConfig(string endpoint)
+        {
+            var config = TestFixtures.CreateAnonymousConfig();
+            config.Protocol = "HTTP";
+            config.Endpoint = endpoint;
+            config.SignatureVersion = "v4";
+            config.SignatureAlgorithm = "ACS3-HMAC-SHA256";
+            return config;
+        }
+
+        private static Params RpcParameters()
+        {
+            return new Params
+            {
+                Action = "TestAPI",
+                Version = "2022-06-01",
+                Protocol = "HTTPS",
+                Pathname = "/",
+                Method = "POST",
+                AuthType = "Anonymous",
+                Style = "RPC",
+                ReqBodyType = "formData",
+                BodyType = "json"
+            };
+        }
+
+        private sealed class GeneratedProductClient : Client
+        {
+            public GeneratedProductClient(Config config, string resolvedEndpoint) : base(config)
+            {
+                if (string.IsNullOrEmpty(_endpoint))
+                {
+                    _endpoint = resolvedEndpoint;
+                }
+                if (_attributeMap != null)
+                {
+                    if (_attributeMap.Key == null)
+                    {
+                        _attributeMap.Key = new Dictionary<string, string>();
+                    }
+                    _attributeMap.Key["productVersion"] = "1.2.3";
+                    if (!string.IsNullOrEmpty(config.Endpoint))
+                    {
+                        _attributeMap.Key["endpointSource"] = "p";
+                    }
+                    else if (!string.IsNullOrEmpty(_endpoint))
+                    {
+                        _attributeMap.Key["endpointSource"] = "l";
+                    }
+                    else
+                    {
+                        _attributeMap.Key["endpointSource"] = "u";
+                    }
+                }
+            }
+        }
+
+        private sealed class EndpointChangingSpi : AlibabaCloud.GatewaySpi.Client
+        {
+            private readonly string _finalEndpoint;
+            private readonly string _endpointSource;
+
+            public EndpointChangingSpi(string finalEndpoint, string endpointSource)
+            {
+                _finalEndpoint = finalEndpoint;
+                _endpointSource = endpointSource;
+            }
+
+            private void ChangeConfiguration(InterceptorContext context, AttributeMap attributeMap)
+            {
+                context.Configuration.Endpoint = _finalEndpoint;
+                if (_endpointSource != null)
+                {
+                    if (attributeMap.Key == null)
+                    {
+                        attributeMap.Key = new Dictionary<string, string>();
+                    }
+                    attributeMap.Key["endpointSource"] = _endpointSource;
+                }
+            }
+
+            public void ModifyConfiguration(InterceptorContext context, AttributeMap attributeMap)
+            {
+                ChangeConfiguration(context, attributeMap);
+            }
+
+            public Task ModifyConfigurationAsync(InterceptorContext context, AttributeMap attributeMap)
+            {
+                ChangeConfiguration(context, attributeMap);
+                return Task.FromResult(true);
+            }
+
+            public void ModifyRequest(InterceptorContext context, AttributeMap attributeMap)
+            {
+                context.Request.Headers["host"] = context.Configuration.Endpoint;
+                context.Request.Headers["user-agent"] = context.Request.UserAgent;
+            }
+
+            public Task ModifyRequestAsync(InterceptorContext context, AttributeMap attributeMap)
+            {
+                ModifyRequest(context, attributeMap);
+                return Task.FromResult(true);
+            }
+
+            public void ModifyResponse(InterceptorContext context, AttributeMap attributeMap)
+            {
+            }
+
+            public Task ModifyResponseAsync(InterceptorContext context, AttributeMap attributeMap)
+            {
+                return Task.FromResult(true);
+            }
         }
     }
 }

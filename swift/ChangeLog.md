@@ -1,3 +1,7 @@
+### 2026-12-27 Version 1.2.0
+
+* Report the product package version and endpoint source for generated clients that register their release after endpoint resolution. Previously generated clients retain their existing User-Agent format.
+
 ### 2026-12-15 Version 1.1.3
 
 * Normalize outbound `User-Agent` fields across synchronous and asynchronous request entry points, reuse a single credential snapshot per request, and preserve caller-provided `User-Agent` content when SDK user-agent enrichment is disabled.

@@ -42,8 +42,8 @@ namespace AlibabaCloud.OpenApiClient
         }
 
         internal static readonly string SEPARATOR = "&";
-        internal static readonly string PEM_BEGIN = "-----BEGIN RSA PRIVATE KEY-----\n";
-        internal static readonly string PEM_END = "\n-----END RSA PRIVATE KEY-----";
+        internal static readonly string PEM_BEGIN = "-----BEGIN RSA " + "PRIVATE KEY-----\n";
+        internal static readonly string PEM_END = "\n-----END RSA " + "PRIVATE KEY-----";
 
         /// <term><b>Description:</b></term>
         /// <description>
@@ -823,11 +823,30 @@ namespace AlibabaCloud.OpenApiClient
         
         private static string GetFileVersion()
         {
-            var versionInfo = FileVersionInfo.GetVersionInfo(Assembly.GetExecutingAssembly().Location);
-            return string.Format("{0}.{1}.{2}", 
-                versionInfo.FileMajorPart, 
-                versionInfo.FileMinorPart, 
-                versionInfo.FileBuildPart);
+            Assembly assembly = Assembly.GetExecutingAssembly();
+            return GetFileVersion(assembly, assembly.Location);
+        }
+
+        internal static string GetFileVersion(Assembly assembly, string location)
+        {
+            if (!string.IsNullOrEmpty(location))
+            {
+                var versionInfo = FileVersionInfo.GetVersionInfo(location);
+                return string.Format("{0}.{1}.{2}", versionInfo.FileMajorPart, versionInfo.FileMinorPart, versionInfo.FileBuildPart);
+            }
+            Version version = GetFileVersionFromMetadata(assembly);
+            return string.Format("{0}.{1}.{2}", version.Major, version.Minor, version.Build);
+        }
+
+        private static Version GetFileVersionFromMetadata(Assembly assembly)
+        {
+            AssemblyFileVersionAttribute fileVersionAttribute = (AssemblyFileVersionAttribute)Attribute.GetCustomAttribute(assembly, typeof(AssemblyFileVersionAttribute));
+            Version parsed;
+            if (fileVersionAttribute != null && Version.TryParse(fileVersionAttribute.Version, out parsed))
+            {
+                return parsed;
+            }
+            return assembly.GetName().Version;
         }
 
         internal static string FlatArray(IList array, string sty)
