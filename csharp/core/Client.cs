@@ -4038,6 +4038,12 @@ namespace AlibabaCloud.OpenApiClient
             throw Darabonba.Core.ThrowException(_retryPolicyContext);
         }
 
+        // Older generated upload clients use this helper for nullable runtime options.
+        public static object DefaultAny(object inputValue, object defaultValue)
+        {
+            return inputValue ?? defaultValue;
+        }
+
         public Dictionary<string, object> CallApi(Params params_, OpenApiRequest request, AlibabaCloud.TeaUtil.Models.RuntimeOptions runtime)
         {
             Darabonba.Models.RuntimeOptions options = runtime;

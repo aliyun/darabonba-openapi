@@ -29,6 +29,29 @@ namespace OpenApiClientUnitTests
             "Please set up the credentials correctly. If you are setting them through environment variables, please ensure that ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET are set correctly. See https://help.aliyun.com/zh/sdk/developer-reference/configure-the-alibaba-cloud-accesskey-environment-variable-on-linux-macos-and-windows-systems for more details.";
 
         [Fact]
+        public void DefaultAnyPreservesGeneratedUploadOptions()
+        {
+            var runtime = new TeaRuntimeOptions();
+            Assert.False((bool)Client.DefaultAny(runtime.IgnoreSSL, false));
+            runtime.IgnoreSSL = true;
+            Assert.True((bool)Client.DefaultAny(runtime.IgnoreSSL, false));
+            runtime.IgnoreSSL = false;
+            Assert.False((bool)Client.DefaultAny(runtime.IgnoreSSL, true));
+        }
+
+        [Fact]
+        public void DefaultAnyOnlySubstitutesNull()
+        {
+            var fallback = new object();
+            Assert.Same(fallback, Client.DefaultAny(inputValue: null, defaultValue: fallback));
+            Assert.Null(Client.DefaultAny(null, null));
+            foreach (var value in new object[] { false, 0, "", new List<object>() })
+            {
+                Assert.Same(value, Client.DefaultAny(value, fallback));
+            }
+        }
+
+        [Fact]
         public void TestUserAgentDefaultGeneratesInsights()
         {
             using (var server = new MockHttpServer())
