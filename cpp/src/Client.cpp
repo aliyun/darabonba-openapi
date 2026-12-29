@@ -4,6 +4,8 @@
 #include <alibabacloud/Utils.hpp>
 #include <alibabacloud/internal/Useragent.hpp>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <alibabacloud/credentials/Client.hpp>
 #include <darabonba/Runtime.hpp>
 #include <darabonba/policy/Retry.hpp>
@@ -33,6 +35,60 @@ namespace OpenApi
 {
 
 namespace {
+
+std::mutex attributeMapMergeMutex;
+
+AttributeMap copyAttributeMap(AttributeMap &source) {
+  AttributeMap copy;
+  if (source.hasKey()) {
+    copy.setKey(source.getKey());
+  }
+  if (source.hasAttributes()) {
+    copy.setAttributes(source.attributes());
+  }
+  return copy;
+}
+
+void mergeAttributeMap(AttributeMap &source, AttributeMap &before, AttributeMap &request) {
+  std::lock_guard<std::mutex> lock(attributeMapMergeMutex);
+  const bool sourceHadKey = source.hasKey();
+  const map<string, string> originalSourceKeys = sourceHadKey ? source.getKey() : map<string, string>();
+  map<string, string> sourceKeys = originalSourceKeys;
+  const auto beforeKeys = before.hasKey() ? before.getKey() : map<string, string>();
+  const auto requestKeys = request.hasKey() ? request.getKey() : map<string, string>();
+  for (const auto &entry : beforeKeys) {
+    if (entry.first != "endpointSource" && requestKeys.find(entry.first) == requestKeys.end()) {
+      sourceKeys.erase(entry.first);
+    }
+  }
+  for (const auto &entry : requestKeys) {
+    const auto beforeEntry = beforeKeys.find(entry.first);
+    if (entry.first != "endpointSource" &&
+        (beforeEntry == beforeKeys.end() || entry.second != beforeEntry->second)) {
+      sourceKeys[entry.first] = entry.second;
+    }
+  }
+  if (!sourceHadKey || originalSourceKeys != sourceKeys) {
+    source.setKey(sourceKeys);
+  }
+  if (source.hasAttributes() || request.hasAttributes()) {
+    auto sourceAttributes = source.attributes();
+    const auto beforeAttributes = before.attributes();
+    const auto requestAttributes = request.attributes();
+    for (auto it = beforeAttributes.begin(); it != beforeAttributes.end(); ++it) {
+      if (requestAttributes.find(it.key()) == requestAttributes.end()) {
+        sourceAttributes.erase(it.key());
+      }
+    }
+    for (auto it = requestAttributes.begin(); it != requestAttributes.end(); ++it) {
+      const auto beforeEntry = beforeAttributes.find(it.key());
+      if (beforeEntry == beforeAttributes.end() || it.value() != beforeEntry.value()) {
+        sourceAttributes[it.key()] = it.value();
+      }
+    }
+    source.setAttributes(sourceAttributes);
+  }
+}
 
 // libcurl's URL API rejects a "host:port" authority when it is set as the URL
 // host component (the runtime copies the "host" header into CURLUPART_HOST),
@@ -92,6 +148,7 @@ private:
 } // namespace
 
 string Client::endpointForRequest(const Utils::Models::OpenApiRequest &request) {
+  std::lock_guard<std::mutex> lock(attributeMapMergeMutex);
   string endpoint = request.hasEndpointOverride() && !request.getEndpointOverride().empty() ? request.getEndpointOverride() : _endpoint;
   AlibabaCloud::Gateway::Models::AttributeMap attributes;
   map<string, string> keys;
@@ -100,6 +157,110 @@ string Client::endpointForRequest(const Utils::Models::OpenApiRequest &request) 
   attributes.setKey(keys);
   AlibabaCloud::Gateway::POP gateway;
   return gateway.applyEndpointSuffix(endpoint, gateway.resolveEndpointSuffix(attributes));
+}
+
+string Client::requestHeader(const map<string, string> &headers, const string &name) {
+  for (const auto &entry : headers) {
+    string key = entry.first;
+    transform(key.begin(), key.end(), key.begin(), ::tolower);
+    if (key == name) {
+      return entry.second;
+    }
+  }
+  return "";
+}
+
+bool Client::userAgentMatchesSnapshot(const map<string, string> &headers, const string &expected) {
+  if (expected.empty()) {
+    return false;
+  }
+  bool matched = false;
+  for (const auto &entry : headers) {
+    string key = entry.first;
+    transform(key.begin(), key.end(), key.begin(), ::tolower);
+    if (key == "user-agent") {
+      matched = true;
+      if (entry.second != expected) {
+        return false;
+      }
+    }
+  }
+  return matched;
+}
+
+string Client::canonicalEndpointAuthority(const string &authority) {
+  string value = authority;
+  const auto first = value.find_first_not_of(" \t\r\n\f\v");
+  if (first == string::npos) {
+    return "";
+  }
+  const auto last = value.find_last_not_of(" \t\r\n\f\v");
+  value = value.substr(first, last - first + 1);
+  transform(value.begin(), value.end(), value.begin(), ::tolower);
+  string host = value;
+  string port;
+  if (value[0] == '[') {
+    const auto closing = value.find(']');
+    if (closing != string::npos) {
+      host = value.substr(0, closing + 1);
+      port = value.substr(closing + 1);
+    }
+  } else {
+    const auto colon = value.rfind(':');
+    if (colon != string::npos && value.find(':') == colon) {
+      host = value.substr(0, colon);
+      port = value.substr(colon);
+    }
+  }
+  while (!host.empty() && host.back() == '.') {
+    host.pop_back();
+  }
+  return host + port;
+}
+
+bool Client::endpointAuthorityEqual(const string &left, const string &right) {
+  return canonicalEndpointAuthority(left) == canonicalEndpointAuthority(right);
+}
+
+void Client::applyUserAgentEndpointSource(InterceptorContextRequest &request,
+    const string &expected, const string &endpointSource) {
+  map<string, string> headers = request.getHeaders();
+  if (!userAgentMatchesSnapshot(headers, expected)) {
+    return;
+  }
+  UserAgentClient::applyUserAgentEndpointSource(headers, endpointSource);
+  request.setHeaders(headers);
+  if (request.getUserAgent() == expected) {
+    request.setUserAgent(requestHeader(headers, "user-agent"));
+  }
+}
+
+pair<string, string> Client::userAgentMetadata(const Utils::Models::OpenApiRequest *request) const {
+  std::lock_guard<std::mutex> lock(attributeMapMergeMutex);
+  string endpointSource = "u";
+  string productVersion;
+  map<string, string> keys;
+  if (_attributeMap.hasKey()) {
+    keys = _attributeMap.key();
+  }
+  if (request != nullptr && request->hasEndpointOverride() && !request->getEndpointOverride().empty()) {
+    endpointSource = "p";
+  } else {
+    const auto source = keys.find("endpointSource");
+    if (source != keys.end() &&
+        (source->second == "p" || source->second == "l" || source->second == "s" || source->second == "u")) {
+      endpointSource = source->second;
+    }
+  }
+  if (endpointSource == "u" && _endpoint.empty() && (!_productId.empty() || !_endpointRule.empty() || !_endpointMap.empty())) {
+    // POP resolves productId/endpointRule/endpointMap locally.
+    endpointSource = "l";
+  }
+  const auto version = keys.find("productVersion");
+  if (version != keys.end() && !version->second.empty()) {
+    productVersion = version->second;
+  }
+  return make_pair(endpointSource, productVersion);
 }
 
 /**
@@ -113,6 +274,11 @@ AlibabaCloud::OpenApi::Client::Client(AlibabaCloud::OpenApi::Utils::Models::Conf
       {"message" , "'config' can not be unset"}
     }).get<map<string, string>>());
   }
+
+  this->_attributeMap.setKey({
+    {"productVersion", "n"},
+    {"endpointSource", config.hasEndpoint() && !config.getEndpoint().empty() ? "p" : "u"}
+  });
 
   if ((!!config.hasAccessKeyId() && config.getAccessKeyId() != "") && (!!config.hasAccessKeySecret() && config.getAccessKeySecret() != "")) {
     if (!!config.hasSecurityToken() && config.getSecurityToken() != "") {
@@ -326,7 +492,8 @@ Darabonba::Json Client::doRPCRequest(const string &action, const string &version
       if (authType == "Anonymous") {
         _uaCredentialType = Utils::Utils::credentialTypeForAuthType(request_.getHeaders(), authType, "");
       }
-      UserAgentClient::applyUserAgentForAuthTypeWithSnapshot(request_.getHeaders(), _userAgent, _disableSdkUserAgentInsights, "a", authType, _uaCredentialType, _uaCredentialPath);
+      const pair<string, string> userAgentMetadata = this->userAgentMetadata(&request);
+      UserAgentClient::applyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.getHeaders(), _userAgent, _disableSdkUserAgentInsights, "a", authType, _uaCredentialType, _uaCredentialPath, userAgentMetadata.first, userAgentMetadata.second);
       auto futureResp_ = Darabonba::Core::doAction(request_, runtime_);
       shared_ptr<Darabonba::Http::MCurlResponse> response_ = futureResp_.get();
       if ((response_->getStatusCode() >= 400) && (response_->getStatusCode() < 600)) {
@@ -563,7 +730,8 @@ Darabonba::Json Client::doROARequest(const string &action, const string &version
       if (authType == "Anonymous") {
         _uaCredentialType = Utils::Utils::credentialTypeForAuthType(request_.getHeaders(), authType, "");
       }
-      UserAgentClient::applyUserAgentForAuthTypeWithSnapshot(request_.getHeaders(), _userAgent, _disableSdkUserAgentInsights, "a", authType, _uaCredentialType, _uaCredentialPath);
+      const pair<string, string> userAgentMetadata = this->userAgentMetadata(&request);
+      UserAgentClient::applyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.getHeaders(), _userAgent, _disableSdkUserAgentInsights, "a", authType, _uaCredentialType, _uaCredentialPath, userAgentMetadata.first, userAgentMetadata.second);
       auto futureResp_ = Darabonba::Core::doAction(request_, runtime_);
       shared_ptr<Darabonba::Http::MCurlResponse> response_ = futureResp_.get();
 
@@ -809,7 +977,8 @@ Darabonba::Json Client::doROARequestWithForm(const string &action, const string 
       if (authType == "Anonymous") {
         _uaCredentialType = Utils::Utils::credentialTypeForAuthType(request_.getHeaders(), authType, "");
       }
-      UserAgentClient::applyUserAgentForAuthTypeWithSnapshot(request_.getHeaders(), _userAgent, _disableSdkUserAgentInsights, "a", authType, _uaCredentialType, _uaCredentialPath);
+      const pair<string, string> userAgentMetadata = this->userAgentMetadata(&request);
+      UserAgentClient::applyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.getHeaders(), _userAgent, _disableSdkUserAgentInsights, "a", authType, _uaCredentialType, _uaCredentialPath, userAgentMetadata.first, userAgentMetadata.second);
       auto futureResp_ = Darabonba::Core::doAction(request_, runtime_);
       shared_ptr<Darabonba::Http::MCurlResponse> response_ = futureResp_.get();
 
@@ -1076,7 +1245,8 @@ Darabonba::Json Client::doRequest(const Params &params, const OpenApiRequest &re
       if (params.getAuthType() == "Anonymous") {
         _uaCredentialType = Utils::Utils::credentialTypeForAuthType(request_.getHeaders(), params.getAuthType(), "");
       }
-      UserAgentClient::applyUserAgentForAuthTypeWithSnapshot(request_.getHeaders(), _userAgent, _disableSdkUserAgentInsights, "a", params.getAuthType(), _uaCredentialType, _uaCredentialPath);
+      const pair<string, string> userAgentMetadata = this->userAgentMetadata(&request);
+      UserAgentClient::applyUserAgentForAuthTypeWithSnapshotAndMetadata(request_.getHeaders(), _userAgent, _disableSdkUserAgentInsights, "a", params.getAuthType(), _uaCredentialType, _uaCredentialPath, userAgentMetadata.first, userAgentMetadata.second);
       splitEndpointPortIntoUrl(request_);
       auto futureResp_ = Darabonba::Core::doAction(request_, runtime_);
       shared_ptr<Darabonba::Http::MCurlResponse> response_ = futureResp_.get();
@@ -1273,9 +1443,11 @@ Darabonba::Json Client::execute(const Params &params, const OpenApiRequest &requ
         uaCredentialType = Utils::Utils::credentialTypeForAuthType(
             requestHeaders, params.getAuthType(), "");
       }
-      UserAgentClient::applyUserAgentForAuthTypeWithSnapshot(
+      pair<string, string> initialUserAgentMetadata = this->userAgentMetadata(&request);
+      UserAgentClient::applyUserAgentForAuthTypeWithSnapshotAndMetadata(
           requestHeaders, _userAgent, _disableSdkUserAgentInsights, "n",
-          params.getAuthType(), uaCredentialType, uaCredentialPath);
+          params.getAuthType(), uaCredentialType, uaCredentialPath,
+          initialUserAgentMetadata.first, initialUserAgentMetadata.second);
       InterceptorContextRequest requestContext = InterceptorContextRequest(json({
         {"headers" , requestHeaders},
         {"query" , Darabonba::Core::merge(globalQueries,
@@ -1297,14 +1469,15 @@ Darabonba::Json Client::execute(const Params &params, const OpenApiRequest &requ
         {"style" , params.getStyle()},
         {"signatureVersion" , _signatureVersion},
         {"signatureAlgorithm" , _signatureAlgorithm},
-        {"userAgent" , requestHeaders.at("user-agent")}
+        {"userAgent" , requestHeaders["user-agent"]}
       }));
       if (!Darabonba::isNull(signingCredential)) {
         requestContext.setCredential(*signingCredential);
       }
+      const string requestEndpoint = endpointForRequest(request);
       InterceptorContextConfiguration configurationContext = InterceptorContextConfiguration(json({
         {"regionId" , _regionId},
-        {"endpoint" , endpointForRequest(request)},
+        {"endpoint" , requestEndpoint},
         {"endpointRule" , _endpointRule},
         {"endpointMap" , _endpointMap},
         {"endpointType" , _endpointType},
@@ -1314,28 +1487,95 @@ Darabonba::Json Client::execute(const Params &params, const OpenApiRequest &requ
       InterceptorContext interceptorContext;
       interceptorContext.setRequest(requestContext);
       interceptorContext.setInterceptorContextConfiguration(configurationContext);
-      AttributeMap attributeMap = AttributeMap();
-      std::map<std::string, std::string> keys;
-      if (!Darabonba::isNull(_attributeMap)) {
-        if (_attributeMap.hasAttributes()) {
-          attributeMap.setAttributes(_attributeMap.attributes());
-        }
-        if (_attributeMap.hasKey()) {
-          keys = _attributeMap.getKey();
-        }
+      AttributeMap originalAttributeMap;
+      AttributeMap attributeMap;
+      {
+        std::lock_guard<std::mutex> lock(attributeMapMergeMutex);
+        originalAttributeMap = copyAttributeMap(_attributeMap);
+        attributeMap = copyAttributeMap(_attributeMap);
       }
+      std::map<std::string, std::string> keys = attributeMap.hasKey() ? attributeMap.getKey() : std::map<std::string, std::string>();
       keys["sdkUserAgentInsights"] = _disableSdkUserAgentInsights ? "disabled" : "enabled";
       if (!_endpointSuffix.empty() && keys["endpointSuffix"].find_first_not_of(" \t\r\n\f\v") == std::string::npos) {
         keys["endpointSuffix"] = _endpointSuffix;
+        auto originalKeys = originalAttributeMap.hasKey() ? originalAttributeMap.getKey() : std::map<std::string, std::string>();
+        originalKeys["endpointSuffix"] = _endpointSuffix;
+        originalAttributeMap.setKey(originalKeys);
       }
+      // endpointSource is an explicit result of this configuration attempt.
+      keys.erase("endpointSource");
       if (!keys.empty()) {
         attributeMap.setKey(keys);
       }
+      std::shared_ptr<void> mergeGuard(nullptr, [&](void *) {
+        mergeAttributeMap(_attributeMap, originalAttributeMap, attributeMap);
+      });
 
+      const string preparedUserAgent = requestContext.getUserAgent();
       // 1. spi.modifyConfiguration(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
       _spi->modifyConfiguration(interceptorContext, attributeMap);
+
+      pair<string, string> userAgentMetadata = initialUserAgentMetadata;
+      const bool endpointOverride = request.hasEndpointOverride() && !request.getEndpointOverride().empty();
+      string spiEndpointSource;
+      bool hasSpiEndpointSource = false;
+      if (attributeMap.hasKey()) {
+        const map<string, string> attributeKeys = attributeMap.getKey();
+        const auto source = attributeKeys.find("endpointSource");
+        if (source != attributeKeys.end()) {
+          hasSpiEndpointSource = true;
+          if (source->second == "p" || source->second == "l" || source->second == "s" || source->second == "u") {
+            spiEndpointSource = source->second;
+          }
+        }
+      }
+      if (!endpointAuthorityEqual(interceptorContext.getConfiguration().getEndpoint(), requestEndpoint)) {
+        if (spiEndpointSource == "p" || spiEndpointSource == "l" || spiEndpointSource == "s" || spiEndpointSource == "u") {
+          userAgentMetadata.first = spiEndpointSource;
+        } else if (userAgentMetadata.first == "l" && _endpoint.empty() &&
+            (!_productId.empty() || !_endpointRule.empty() || !_endpointMap.empty())) {
+          // POP selected the endpoint from this request's local product/rule/map.
+          userAgentMetadata.first = "l";
+        } else {
+          userAgentMetadata.first = "u";
+        }
+      } else if (!endpointOverride && hasSpiEndpointSource) {
+        userAgentMetadata.first = spiEndpointSource.empty() ? "u" : spiEndpointSource;
+      }
+      requestContext = interceptorContext.getRequest();
+      requestHeaders = requestContext.getHeaders();
+      string configuredUserAgent;
+      bool sdkUserAgentOwned = false;
+      if (requestHeader(requestHeaders, "user-agent").empty()) {
+        if (requestContext.hasUserAgent() && requestContext.getUserAgent() != preparedUserAgent) {
+          configuredUserAgent = requestContext.getUserAgent();
+        } else {
+          UserAgentClient::applyUserAgentForAuthTypeWithSnapshotAndMetadata(
+              requestHeaders, _userAgent, _disableSdkUserAgentInsights, "n",
+              params.getAuthType(), uaCredentialType, uaCredentialPath,
+              userAgentMetadata.first, userAgentMetadata.second);
+          requestContext.setHeaders(requestHeaders);
+          requestContext.setUserAgent(requestHeader(requestHeaders, "user-agent"));
+          configuredUserAgent = requestContext.getUserAgent();
+          sdkUserAgentOwned = !_disableSdkUserAgentInsights;
+        }
+      } else if (!_disableSdkUserAgentInsights && userAgentMatchesSnapshot(requestHeaders, preparedUserAgent)) {
+        applyUserAgentEndpointSource(requestContext, preparedUserAgent, userAgentMetadata.first);
+        configuredUserAgent = requestHeader(requestContext.getHeaders(), "user-agent");
+        sdkUserAgentOwned = !_disableSdkUserAgentInsights;
+      }
+      interceptorContext.setRequest(requestContext);
+      const string configuredEndpoint = interceptorContext.getConfiguration().getEndpoint();
       // 2. spi.modifyRequest(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
       _spi->modifyRequest(interceptorContext, attributeMap);
+      InterceptorContextRequest finalRequestContext = interceptorContext.getRequest();
+      const auto finalHeaders = finalRequestContext.getHeaders();
+      const auto finalHost = finalHeaders.find("host");
+      if (sdkUserAgentOwned && finalHost != finalHeaders.end() &&
+          !endpointAuthorityEqual(finalHost->second, configuredEndpoint)) {
+        applyUserAgentEndpointSource(finalRequestContext, configuredUserAgent, "u");
+        interceptorContext.setRequest(finalRequestContext);
+      }
       request_.setProtocol(interceptorContext.getRequest().getProtocol());
       request_.setMethod(interceptorContext.getRequest().getMethod());
       request_.setPathname(interceptorContext.getRequest().getPathname());
@@ -1476,6 +1716,15 @@ void Client::checkConfig(const AlibabaCloud::OpenApi::Utils::Models::Config &con
     }).get<map<string, string>>());
   }
 
+  if (_attributeMap.hasKey() && (!_productId.empty() || !_endpointRule.empty())) {
+    map<string, string> keys = _attributeMap.getKey();
+    const auto version = keys.find("productVersion");
+    if (version != keys.end() && version->second == "n") {
+      keys.erase(version);
+      keys["endpointSource"] = "u";
+      _attributeMap.setKey(keys);
+    }
+  }
 }
 
 /**
@@ -1577,7 +1826,8 @@ Darabonba::Json Client::postOSSObjectWithURL(const string &ossPrivateUrl, const 
       }).get<map<string, string>>());
       request_.setBody(Darabonba::Http::Form::toFileForm(form, boundary));
       splitEndpointPortIntoUrl(request_);
-      Utils::Utils::applyUserAgent(request_.getHeaders(), UserAgentClient::getUserAgentValue(_userAgent, _disableSdkUserAgentInsights), _userAgent, _disableSdkUserAgentInsights, "n", "");
+      const pair<string, string> userAgentMetadata = make_pair(string("p"), this->userAgentMetadata().second);
+      Utils::Utils::applyUserAgentWithMetadata(request_.getHeaders(), UserAgentClient::getUserAgentValue(_userAgent, _disableSdkUserAgentInsights), _userAgent, _disableSdkUserAgentInsights, "n", "", "", userAgentMetadata.first, userAgentMetadata.second);
       auto futureResp_ = Darabonba::Core::doAction(request_, runtime_);
       shared_ptr<Darabonba::Http::MCurlResponse> response_ = futureResp_.get();
 

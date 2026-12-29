@@ -3,6 +3,7 @@
 #define ALIBABACLOUD_UTILS_HPP_
 #include <darabonba/Core.hpp>
 #include <alibabacloud/UtilsModel.hpp>
+#include <alibabacloud/gateway/AttributeMap.hpp>
 #include <darabonba/Model.hpp>
 #include <map>
 #include <memory>
@@ -163,13 +164,25 @@ namespace Utils
       static string getUserAgent(const string &userAgent);
 
     private:
+      static AlibabaCloud::Gateway::Models::AttributeMap copyAttributeMap(
+          AlibabaCloud::Gateway::Models::AttributeMap &source);
+      static void mergeAttributeMap(AlibabaCloud::Gateway::Models::AttributeMap &source,
+          AlibabaCloud::Gateway::Models::AttributeMap &before,
+          AlibabaCloud::Gateway::Models::AttributeMap &request);
+
       friend class ::AlibabaCloud::OpenApi::Client;
       friend class ::AlibabaCloud::Gateway::POP;
       friend class UserAgentTestAccess;
+      friend class UserAgentMapHelpersTestAccess;
 
       static string getUserAgentValue(const string &userAgent, bool disableSdkUserAgentInsights = false,
         const string &asyncCall = "u", const string &credentialType = "", const string &providerName = "",
         const string &credentialPath = "");
+      static string getUserAgentValueWithMetadata(const string &userAgent, bool disableSdkUserAgentInsights,
+        const string &asyncCall, const string &credentialType = "", const string &credentialPath = "",
+        const string &endpointSource = "u", const string &productVersion = "");
+      static string buildUserAgent(const string &userAgent, bool disableSdkUserAgentInsights,
+        const string &prefix, const map<string, string> &officialFields);
 
       // Rewrite the cp value inside an existing acua block with the credential
       // path captured by the same snapshot that signs the request. A missing
@@ -180,6 +193,11 @@ namespace Utils
         const string &configuredUserAgent, bool disableSdkUserAgentInsights,
         const string &asyncCall, const string &credentialType = "",
         const string &credentialPath = "");
+      static void applyUserAgentEndpointSource(map<string, string> &headers, const string &endpointSource);
+      static void applyUserAgentWithMetadata(map<string, string> &headers, const string &clientUserAgentValue,
+        const string &configuredUserAgent, bool disableSdkUserAgentInsights,
+        const string &asyncCall, const string &credentialType = "", const string &credentialPath = "",
+        const string &endpointSource = "u", const string &productVersion = "");
 
       // Escape caller text for the acuc block: only % ( ) and backslash are
       // escaped, other printable ASCII stays literal, non-ASCII and control
@@ -266,6 +284,10 @@ namespace Utils
       static void applyUserAgentForAuthTypeWithSnapshot(map<string, string> &headers,
         const string &userAgent, bool disableSdkUserAgentInsights, const string &asyncCall,
         const string &authType, const string &credentialType = "", const string &credentialPath = "");
+      static void applyUserAgentForAuthTypeWithSnapshotAndMetadata(map<string, string> &headers,
+        const string &userAgent, bool disableSdkUserAgentInsights, const string &asyncCall,
+        const string &authType, const string &credentialType = "", const string &credentialPath = "",
+        const string &endpointSource = "u", const string &productVersion = "");
 
       static string getUserAgentValueWithSnapshot(const string &userAgent, bool disableSdkUserAgentInsights,
         const string &asyncCall, const string &credentialType = "", const string &credentialPath = "");

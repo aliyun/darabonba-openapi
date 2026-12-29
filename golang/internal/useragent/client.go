@@ -2,13 +2,17 @@ package useragent
 
 import (
 	"os"
+	"reflect"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
+	spi "github.com/alibabacloud-go/alibabacloud-gateway-spi/client"
 	"github.com/alibabacloud-go/darabonba-openapi/v2/utils"
 	"github.com/alibabacloud-go/tea/dara"
 	credential "github.com/aliyun/credentials-go/credentials"
@@ -17,13 +21,36 @@ import (
 const (
 	// userAgentAcuaPrefix is the fixed official segment prefix for this release.
 	userAgentAcuaPrefix = "acua/0.5.0"
+	// userAgentAcuaPhase2Prefix is used only by entries with phase 2 request metadata.
+	userAgentAcuaPhase2Prefix = "acua/1.0.0"
 	// userAgentAcucPrefix is the fixed caller segment prefix for this release.
 	userAgentAcucPrefix = "acuc/0.1"
-	// userAgentCoreVersion is the openapi core release advertised in "d".
-	userAgentCoreVersion = "2.2.7"
 	// userAgentGeneration is the SDK generation advertised in "sg".
 	userAgentGeneration = "2"
 )
+
+// Read once. A local replacement has no release version and may contain
+// a private path, so never report the requested version or replacement path.
+var userAgentCoreVersion = coreVersion(debug.ReadBuildInfo())
+
+func coreVersion(info *debug.BuildInfo, ok bool) string {
+	const module = "github.com/alibabacloud-go/darabonba-openapi/v2"
+	if !ok || info == nil {
+		return "u"
+	}
+	for _, dep := range info.Deps {
+		if dep.Path != module {
+			continue
+		}
+		if dep.Replace != nil {
+			dep = dep.Replace
+		}
+		if dep.Path == module && strings.HasPrefix(dep.Version, "v") && len(dep.Version) > 1 {
+			return dep.Version[1:]
+		}
+	}
+	return "u"
+}
 
 // userAgentAgentRules maps an Agent marker environment variable to its code.
 // Several markers may match at once; every detected code is reported. The
@@ -182,7 +209,74 @@ var userAgentListFields = map[string]bool{"a": true, "f": true, "cp": true}
 
 // userAgentEnumFields are official keys whose values are single enum codes.
 // Text that cannot be represented is reported as the unknown code "u".
-var userAgentEnumFields = map[string]bool{"sg": true, "cs": true, "cm": true, "ac": true}
+var userAgentEnumFields = map[string]bool{"sg": true, "cs": true, "cm": true, "ac": true, "ep": true}
+
+var attributeMapMutex sync.Mutex
+
+// CopyAttributeMap snapshots request-scoped SPI state without sharing its key
+// or attributes containers. Nil maps stay nil, while allocated empty maps stay
+// allocated. The mutex is private to this helper and is never held by SPI code.
+func CopyAttributeMap(source *spi.AttributeMap) *spi.AttributeMap {
+	attributeMapMutex.Lock()
+	defer attributeMapMutex.Unlock()
+	copied := &spi.AttributeMap{}
+	if source.Key != nil {
+		copied.Key = map[string]*string{}
+		for name, value := range source.Key {
+			if value != nil {
+				copied.Key[name] = dara.String(dara.StringValue(value))
+			} else {
+				copied.Key[name] = nil
+			}
+		}
+	}
+	if source.Attributes != nil {
+		copied.Attributes = map[string]interface{}{}
+		for name, value := range source.Attributes {
+			copied.Attributes[name] = value
+		}
+	}
+	return copied
+}
+
+// MergeAttributeMap merges non-UA changes from a request-private snapshot back
+// into shared SPI state. endpointSource deliberately remains request-scoped.
+func MergeAttributeMap(source, before, request *spi.AttributeMap) {
+	attributeMapMutex.Lock()
+	defer attributeMapMutex.Unlock()
+	if source.Key == nil {
+		source.Key = map[string]*string{}
+	}
+	for name := range before.Key {
+		if name != "endpointSource" {
+			if _, exists := request.Key[name]; !exists {
+				delete(source.Key, name)
+			}
+		}
+	}
+	for name, value := range request.Key {
+		beforeValue, existed := before.Key[name]
+		if name != "endpointSource" && (!existed || !reflect.DeepEqual(value, beforeValue)) {
+			source.Key[name] = value
+		}
+	}
+	if source.Attributes != nil || request.Attributes != nil {
+		if source.Attributes == nil {
+			source.Attributes = map[string]interface{}{}
+		}
+		for name := range before.Attributes {
+			if _, exists := request.Attributes[name]; !exists {
+				delete(source.Attributes, name)
+			}
+		}
+		for name, value := range request.Attributes {
+			beforeValue, existed := before.Attributes[name]
+			if !existed || !reflect.DeepEqual(value, beforeValue) {
+				source.Attributes[name] = value
+			}
+		}
+	}
+}
 
 // GetUserAgentValue returns the User-Agent value written to request headers for
 // the default entry context.
@@ -191,12 +285,28 @@ func GetUserAgentValue(userAgent *string, disableSdkUserAgentInsights *bool) (_r
 }
 
 func getUserAgentValue(userAgent *string, disableSdkUserAgentInsights *bool, asyncCall string, credentialType, credentialPath *string) (_result *string) {
+	return buildUserAgent(userAgent, disableSdkUserAgentInsights, userAgentAcuaPrefix, userAgentOfficialFields(asyncCall, credentialType, credentialPath))
+}
+
+func getUserAgentValueWithMetadata(userAgent *string, disableSdkUserAgentInsights *bool, asyncCall string, credentialType, credentialPath, endpointSource, productVersion *string) (_result *string) {
+	fields := userAgentOfficialFields(asyncCall, credentialType, credentialPath)
+	fields["ep"] = dara.StringValue(endpointSource)
+	if fields["ep"] == "" {
+		fields["ep"] = "u"
+	}
+	if version := dara.StringValue(productVersion); version != "" {
+		fields["pv"] = version
+	}
+	return buildUserAgent(userAgent, disableSdkUserAgentInsights, userAgentAcuaPhase2Prefix, fields)
+}
+
+func buildUserAgent(userAgent *string, disableSdkUserAgentInsights *bool, prefix string, officialFields map[string]string) (_result *string) {
 	if dara.BoolValue(disableSdkUserAgentInsights) {
 		return utils.GetUserAgent(userAgent)
 	}
 	result := dara.StringValue(utils.GetUserAgent(nil))
-	if fields := formatUserAgentFields(userAgentOfficialFields(asyncCall, credentialType, credentialPath)); fields != "" {
-		result += " " + userAgentAcuaPrefix + " (" + fields + ")"
+	if fields := formatUserAgentFields(officialFields); fields != "" {
+		result += " " + prefix + " (" + fields + ")"
 	}
 	if caller := dara.StringValue(userAgent); caller != "" && isValidUserAgentText(caller) {
 		result += " " + userAgentAcucPrefix + " (" + encodeUserAgentCaller(caller) + ")"
@@ -207,6 +317,10 @@ func getUserAgentValue(userAgent *string, disableSdkUserAgentInsights *bool, asy
 // applyUserAgent normalizes the merged header map. A valid request-level value
 // takes precedence over the configured caller value.
 func applyUserAgent(headers map[string]*string, clientUserAgent *string, disableSdkUserAgentInsights *bool, asyncCall string, credentialType, credentialPath *string) {
+	applyUserAgentWithMetadata(headers, clientUserAgent, disableSdkUserAgentInsights, asyncCall, credentialType, credentialPath, nil, nil)
+}
+
+func applyUserAgentWithMetadata(headers map[string]*string, clientUserAgent *string, disableSdkUserAgentInsights *bool, asyncCall string, credentialType, credentialPath, endpointSource, productVersion *string) {
 	disabled := dara.BoolValue(disableSdkUserAgentInsights)
 	caller := ""
 	for key, value := range headers {
@@ -228,7 +342,27 @@ func applyUserAgent(headers map[string]*string, clientUserAgent *string, disable
 			caller = *clientUserAgent
 		}
 	}
-	headers["user-agent"] = getUserAgentValue(dara.String(caller), disableSdkUserAgentInsights, asyncCall, credentialType, credentialPath)
+	if endpointSource == nil && productVersion == nil {
+		headers["user-agent"] = getUserAgentValue(dara.String(caller), disableSdkUserAgentInsights, asyncCall, credentialType, credentialPath)
+		return
+	}
+	headers["user-agent"] = getUserAgentValueWithMetadata(dara.String(caller), disableSdkUserAgentInsights, asyncCall, credentialType, credentialPath, endpointSource, productVersion)
+}
+
+var userAgentEndpointSourcePattern = regexp.MustCompile(`(acua/1\.0\.0 \((?:[^)]*?;)?)ep=[plsu]([;)])`)
+
+// ApplyUserAgentEndpointSource updates only this SDK's phase2 endpoint field.
+func ApplyUserAgentEndpointSource(headers map[string]*string, endpointSource *string) {
+	source := dara.StringValue(endpointSource)
+	if source != "p" && source != "l" && source != "s" && source != "u" {
+		return
+	}
+	for key, value := range headers {
+		if strings.EqualFold(key, "user-agent") && value != nil {
+			updated := userAgentEndpointSourcePattern.ReplaceAllString(*value, `${1}ep=`+source+`${2}`)
+			*value = updated
+		}
+	}
 }
 
 // credentialType returns the type advertised by a credential object. It is nil
@@ -351,6 +485,12 @@ func ApplyUserAgentWithCredential(headers map[string]*string, clientUserAgent *s
 	applyUserAgent(headers, clientUserAgent, disableSdkUserAgentInsights, asyncCall, credentialType(credential), nil)
 }
 
+// ApplyUserAgentWithCredentialAndMetadata preserves live-credential behavior
+// while adding endpoint and product metadata confirmed by the concrete entry.
+func ApplyUserAgentWithCredentialAndMetadata(headers map[string]*string, clientUserAgent *string, disableSdkUserAgentInsights *bool, asyncCall string, credential interface{ GetType() *string }, endpointSource, productVersion *string) {
+	applyUserAgentWithMetadata(headers, clientUserAgent, disableSdkUserAgentInsights, asyncCall, credentialType(credential), nil, endpointSource, productVersion)
+}
+
 // credentialTypeForAuthType reports the injected token type or anonymous for
 // anonymous requests. Other requests use the type from the signing snapshot.
 func credentialTypeForAuthType(headers map[string]*string, authType *string, credentialType *string) *string {
@@ -383,6 +523,16 @@ func ApplyUserAgentForAuthTypeWithSnapshot(headers map[string]*string, clientUse
 		credentialPath = nil
 	}
 	applyUserAgent(headers, clientUserAgent, disableSdkUserAgentInsights, dara.StringValue(asyncCall), resolvedType, credentialPath)
+}
+
+// ApplyUserAgentForAuthTypeWithSnapshotAndMetadata adds the endpoint source and
+// product identity confirmed by the concrete request entry.
+func ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(headers map[string]*string, clientUserAgent *string, disableSdkUserAgentInsights *bool, asyncCall *string, authType *string, credentialType, credentialPath, endpointSource, productVersion *string) {
+	resolvedType := credentialTypeForAuthType(headers, authType, credentialType)
+	if strings.EqualFold(strings.TrimSpace(dara.StringValue(authType)), "Anonymous") {
+		credentialPath = nil
+	}
+	applyUserAgentWithMetadata(headers, clientUserAgent, disableSdkUserAgentInsights, dara.StringValue(asyncCall), resolvedType, credentialPath, endpointSource, productVersion)
 }
 
 func formatUserAgentFields(fields map[string]string) string {

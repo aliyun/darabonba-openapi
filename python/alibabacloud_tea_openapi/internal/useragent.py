@@ -7,17 +7,16 @@ import sys
 import unicodedata
 from typing import Dict
 
+from .. import __version__ as _OPENAPI_CORE_VERSION
 from ..utils import Utils
-
-# Version of this OpenAPI core package reported in the "d" official field.
-# Keep in sync with alibabacloud_tea_openapi.__version__ (asserted by tests).
-_OPENAPI_CORE_VERSION = "0.4.9"
+from alibabacloud_gateway_spi import models as spi_models
 
 # Official insights fields this SDK can confirm on its own. `d` carries the real
 # OpenAPI core version without a leading "v". Dimensions the static helper
 # cannot observe are reported with the unknown code "u". Callers cannot inject
 # entries.
 _ACUA_PREFIX = 'acua/0.5.0'
+_ACUA_PHASE2_PREFIX = 'acua/1.0.0'
 _ACUC_PREFIX = 'acuc/0.1'
 
 _AGENT_RULES = (
@@ -56,6 +55,7 @@ def _detected_agents() -> str:
 
 
 _CREDENTIAL_PATH_PATTERN = re.compile(r'(?:[nu]|(?:[pecsxu],o|[pejsciokhxmu]),(?:(?:oi|[atbdyz])|(?:[fwrl],t|v,[tb]|q,a|g,(?:oi|[atbdyz])))(?:,(?:[fwrl],t|v,[tb]|q,a|g,(?:oi|[atbdyz])))*)')
+_USER_AGENT_ENDPOINT_SOURCE_PATTERN = re.compile(r'(acua/1\.0\.0 \((?:[^)]*?;)?)ep=[plsu](?=[;)])')
 
 
 def _credential_path(type_name: str, provider_name: str, credential_path: str = None) -> str:
@@ -125,7 +125,7 @@ _USER_AGENT_LIST_FIELDS = frozenset(('a', 'f', 'cp'))
 
 # Official keys whose values are single enum codes; unrepresentable text is
 # reported as the unknown code 'u'.
-_USER_AGENT_ENUM_FIELDS = frozenset(('sg', 'cs', 'cm', 'ac'))
+_USER_AGENT_ENUM_FIELDS = frozenset(('sg', 'cs', 'cm', 'ac', 'ep'))
 
 
 def _is_valid_user_agent_text(value: str) -> bool:
@@ -255,6 +255,38 @@ class _UserAgentSnapshotCredential:
 
 class Client:
     @staticmethod
+    def copy_attribute_map(source):
+        return spi_models.AttributeMap(
+            key=dict(source.key) if source.key is not None else None,
+            attributes=dict(source.attributes) if source.attributes is not None else None
+        )
+
+    @staticmethod
+    def merge_attribute_map(source, before, request):
+        if source.key is None and (before.key is not None or request.key is not None):
+            source.key = {}
+        before_key = before.key or {}
+        request_key = request.key or {}
+        for key in before_key:
+            if key != 'endpointSource' and key not in request_key:
+                source.key.pop(key, None)
+        for key, value in request_key.items():
+            if key != 'endpointSource' and (key not in before_key or value != before_key[key]):
+                source.key[key] = value
+        if source.attributes is None and before.attributes is None and request.attributes is None:
+            return
+        if source.attributes is None:
+            source.attributes = {}
+        before_attributes = before.attributes or {}
+        request_attributes = request.attributes or {}
+        for key in before_attributes:
+            if key not in request_attributes:
+                source.attributes.pop(key, None)
+        for key, value in request_attributes.items():
+            if key not in before_attributes or value != before_attributes[key]:
+                source.attributes[key] = value
+
+    @staticmethod
     def get_user_agent_value(
         user_agent: str,
         disable_sdk_user_agent_insights: bool = None,
@@ -262,13 +294,22 @@ class Client:
         credential_type: str = None,
         provider_name: str = None,
         credential_path: str = None,
+        endpoint_source: str = None,
+        product_version: str = None,
     ) -> str:
         if disable_sdk_user_agent_insights:
             return Utils.get_user_agent(user_agent)
         result = Utils.get_user_agent(None)
-        fields = _format_user_agent_fields(_official_user_agent_fields(async_call, credential_type, provider_name, credential_path))
+        official_fields = _official_user_agent_fields(async_call, credential_type, provider_name, credential_path)
+        prefix = _ACUA_PREFIX
+        if endpoint_source is not None or product_version is not None:
+            official_fields['ep'] = endpoint_source if endpoint_source in ('p', 'l', 's', 'u') else 'u'
+            if product_version:
+                official_fields['pv'] = product_version
+            prefix = _ACUA_PHASE2_PREFIX
+        fields = _format_user_agent_fields(official_fields)
         if fields:
-            result += f' {_ACUA_PREFIX} ({fields})'
+            result += f' {prefix} ({fields})'
         if user_agent and _is_valid_user_agent_text(user_agent):
             result += f' {_ACUC_PREFIX} ({_encode_user_agent_caller(user_agent)})'
         return result
@@ -283,6 +324,8 @@ class Client:
         credential,
         auth_type: str = None,
         credential_path: str = None,
+        endpoint_source: str = None,
+        product_version: str = None,
     ) -> None:
         if headers is None:
             return
@@ -305,7 +348,8 @@ class Client:
         effective = caller if caller and _is_valid_user_agent_text(caller) else configured_user_agent
         headers['user-agent'] = Client.get_user_agent_value(
             effective, False, async_call,
-            credential_type, provider_name, credential_path)
+            credential_type, provider_name, credential_path,
+            endpoint_source, product_version)
 
     @staticmethod
     def _credential_type_for_auth_type(headers, auth_type, credential_type):
@@ -393,6 +437,8 @@ class Client:
         auth_type: str,
         credential_type: str = None,
         credential_path: str = None,
+        endpoint_source: str = None,
+        product_version: str = None,
     ) -> None:
         if headers is None:
             return
@@ -412,7 +458,19 @@ class Client:
             return
         effective = caller if caller and _is_valid_user_agent_text(caller) else user_agent
         headers['user-agent'] = Client.get_user_agent_value(
-            effective, False, async_call, resolved_type, None, credential_path)
+            effective, False, async_call, resolved_type, None, credential_path,
+            endpoint_source, product_version)
+
+    apply_user_agent_for_auth_type_with_snapshot_and_metadata = apply_user_agent_for_auth_type_with_snapshot
+
+    @staticmethod
+    def apply_user_agent_endpoint_source(headers: Dict[str, str], endpoint_source: str) -> None:
+        if headers is None or endpoint_source not in ('p', 'l', 's', 'u'):
+            return
+        for key in list(headers.keys()):
+            if isinstance(key, str) and key.lower() == 'user-agent' and isinstance(headers[key], str):
+                headers[key] = _USER_AGENT_ENDPOINT_SOURCE_PATTERN.sub(
+                    lambda match: match.group(1) + 'ep=' + endpoint_source, headers[key], count=1)
 
     @staticmethod
     def _get_user_agent_value_with_snapshot(

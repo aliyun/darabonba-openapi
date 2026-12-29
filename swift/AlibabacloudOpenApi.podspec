@@ -1,7 +1,7 @@
 Pod::Spec.new do |spec|
 
   spec.name         = "AlibabacloudOpenApi"
-  spec.version      = "1.1.3"
+  spec.version      = "1.2.0"
   spec.license      = "Apache 2.0"
   spec.summary      = "Alibaba Cloud openapi SDK Library for Swift(5.6)"
   spec.homepage     = "https://github.com/alibabacloud-sdk-swift/darabonba-openapi" 
@@ -9,6 +9,7 @@ Pod::Spec.new do |spec|
 
   spec.source       = { :git => spec.homepage + '.git', :tag => spec.version }
   spec.source_files = 'Sources/**/*.swift'
+  spec.resource_bundles = { 'AlibabacloudOpenApi_AlibabacloudOpenApi' => ['AlibabacloudOpenApi.podspec'] }
 
   spec.ios.framework   = 'Foundation'
 

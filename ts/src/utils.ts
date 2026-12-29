@@ -639,6 +639,214 @@ function isModelClass(t: any): boolean {
   return typeof t.types === 'function' && typeof t.names === 'function';
 }
 
+function isModelValue(value: any): boolean {
+  let prototype = Object.getPrototypeOf(value);
+  while (prototype) {
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, 'constructor');
+    if (descriptor && 'value' in descriptor && isModelClass(descriptor.value)) {
+      return true;
+    }
+    prototype = Object.getPrototypeOf(prototype);
+  }
+  return false;
+}
+
+function isReadableType(t: any): boolean {
+  return t === 'Readable' || t === 'readable';
+}
+
+function isReadableValue(v: any): boolean {
+  return v instanceof Readable;
+}
+
+const excludedStream = {};
+type GetterResult = { value?: any; threw: boolean; error?: any };
+type GetterCache = WeakMap<object, Map<string, GetterResult>>;
+
+function readGetter(value: object, key: string, getter: () => any, cache: GetterCache) {
+  let values = cache.get(value);
+  if (!values) {
+    values = new Map<string, GetterResult>();
+    cache.set(value, values);
+  }
+  if (values.has(key)) {
+    return values.get(key)!;
+  }
+  let result: GetterResult;
+  try {
+    result = { value: getter.call(value), threw: false };
+  } catch (error) {
+    result = { threw: true, error };
+  }
+  values.set(key, result);
+  return result;
+}
+
+function readProperty(value: any, key: string, getters: GetterCache): { present: boolean; value?: any } {
+  if (value === null || value === undefined) {
+    return { present: false };
+  }
+  const descriptor = Object.getOwnPropertyDescriptor(value, key);
+  if (!descriptor || !descriptor.enumerable) {
+    return { present: false };
+  }
+  if ('value' in descriptor) {
+    return { present: true, value: descriptor.value };
+  }
+  if (descriptor.get) {
+    const result = readGetter(value, key, descriptor.get, getters);
+    if (result.threw) {
+      throw result.error;
+    }
+    return { present: true, value: result.value };
+  }
+  return { present: true, value: undefined };
+}
+
+function requiresConversion(value: any, seen: WeakSet<object>, getters: GetterCache, snapshotGetters: boolean): boolean {
+  if (isReadableValue(value)) {
+    return true;
+  }
+  if (value === null || typeof value !== 'object') {
+    return false;
+  }
+  if (seen.has(value)) {
+    return false;
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index++) {
+      if (!Object.prototype.hasOwnProperty.call(value, index)) {
+        continue;
+      }
+      const key = String(index);
+      const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+      if ('value' in descriptor) {
+        if (requiresConversion(descriptor.value, seen, getters, snapshotGetters)) {
+          return true;
+        }
+      } else if (descriptor.get) {
+        const result = readGetter(value, key, descriptor.get, getters);
+        if (!result.threw) {
+          const nested = requiresConversion(result.value, seen, getters, snapshotGetters);
+          if (snapshotGetters || nested) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== null && prototype !== Object.prototype && !isModelValue(value)) {
+    return false;
+  }
+  return Object.keys(value).some((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+    if ('value' in descriptor) {
+      return requiresConversion(descriptor.value, seen, getters, snapshotGetters);
+    }
+    if (descriptor.get) {
+      const result = readGetter(value, key, descriptor.get, getters);
+      if (result.threw) {
+        return false;
+      }
+      const nested = requiresConversion(result.value, seen, getters, snapshotGetters);
+      return snapshotGetters || nested;
+    }
+    return false;
+  });
+}
+
+function convertArray(value: any[], convertItem: (item: any) => any, seen: WeakMap<object, any>, getters: GetterCache): any[] {
+  const result = new Array(value.length);
+  seen.set(value, result);
+  let outputIndex = 0;
+  for (let index = 0; index < value.length; index++) {
+    if (Object.prototype.hasOwnProperty.call(value, index)) {
+      const key = String(index);
+      const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+      let converted;
+      if ('value' in descriptor) {
+        converted = convertItem(descriptor.value);
+      } else if (descriptor.get) {
+        const accessed = readGetter(value, key, descriptor.get, getters);
+        if (accessed.threw) {
+          Object.defineProperty(result, String(outputIndex), descriptor);
+          outputIndex++;
+          continue;
+        }
+        converted = convertItem(accessed.value);
+      } else {
+        Object.defineProperty(result, String(outputIndex), descriptor);
+        outputIndex++;
+        continue;
+      }
+      if (converted === excludedStream) {
+        continue;
+      }
+      result[outputIndex] = converted;
+    }
+    outputIndex++;
+  }
+  result.length = outputIndex;
+  return result;
+}
+
+function withoutStreams(value: any, seen: WeakMap<object, any>, getters: GetterCache): any {
+  if (isReadableValue(value)) {
+    return excludedStream;
+  }
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (seen.has(value)) {
+    return seen.get(value);
+  }
+  const array = Array.isArray(value);
+  const model = !array && isModelValue(value);
+  if (!requiresConversion(value, new WeakSet<object>(), getters, !model)) {
+    return value;
+  }
+  if (array) {
+    return convertArray(value, (item) => withoutStreams(item, seen, getters), seen, getters);
+  }
+  const prototype = Object.getPrototypeOf(value);
+  const result = model ? {} : Object.create(prototype);
+  seen.set(value, result);
+  Object.keys(value).forEach((key) => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+    if (!('value' in descriptor)) {
+      if (descriptor.get) {
+        const accessed = readGetter(value, key, descriptor.get, getters);
+        if (!accessed.threw) {
+          const converted = withoutStreams(accessed.value, seen, getters);
+          if (converted === excludedStream) {
+            delete result[key];
+            return;
+          }
+          Object.defineProperty(result, key, {
+            configurable: descriptor.configurable,
+            enumerable: descriptor.enumerable,
+            writable: true,
+            value: converted,
+          });
+          return;
+        }
+      }
+      Object.defineProperty(result, key, descriptor);
+      return;
+    }
+    const converted = withoutStreams(descriptor.value, seen, getters);
+    if (converted === excludedStream) {
+      delete result[key];
+      return;
+    }
+    Object.defineProperty(result, key, { ...descriptor, value: converted });
+  });
+  return result;
+}
+
 function isObjectOrArray(t: any): boolean {
   return Array.isArray(t) || (t instanceof Object && typeof t !== 'function');
 }
@@ -697,6 +905,75 @@ function toMap(input: any) {
   }
 }
 
+function convertModel(input: $tea.Model, output: $tea.Model, getters: GetterCache): void {
+  if (!output) {
+    return;
+  }
+  let inputModel: { [key: string]: any } = {};
+  Object.keys(input || {}).forEach((key) => {
+    const source = readProperty(input, key, getters);
+    if (source.present) {
+      inputModel[key] = source.value;
+    }
+  });
+  let constructor = <any>output.constructor;
+  let types = constructor.types();
+  for (let key of Object.keys(constructor.names())) {
+    let type = types[key];
+    // Readable (stream) fields are excluded from the conversion contract.
+    if (isReadableType(type)) {
+      continue;
+    }
+    const sourceValue = inputModel[key];
+    if (sourceValue !== null && sourceValue !== undefined) {
+      if (isReadableValue(sourceValue)) {
+        continue;
+      }
+      const seen = new WeakMap<object, any>();
+      if (isModelClass(type)) {
+        output[key] = new type(output[key]);
+        convertModel(sourceValue, output[key], getters);
+      } else if (type && type.type === 'array') {
+        output[key] = convertArray(sourceValue, function (d) {
+          if (isModelClass(type.itemType)) {
+            if (isReadableValue(d)) {
+              return excludedStream;
+            }
+            var item = new type.itemType({});
+            convertModel(d, item, getters);
+            return item;
+          }
+          return withoutStreams(d, seen, getters);
+        }, seen, getters);
+      } else if (type && type.type === 'map') {
+        output[key] = {};
+        Object.keys(sourceValue).forEach(function (d) {
+          const entry = readProperty(sourceValue, d, getters);
+          if (!entry.present) {
+            return;
+          }
+          const inputValue = entry.value;
+          if (isModelClass(type.valueType)) {
+            if (isReadableValue(inputValue)) {
+              return;
+            }
+            var item = new type.valueType({});
+            convertModel(inputValue, item, getters);
+            output[key][d] = item;
+          } else {
+            const item = withoutStreams(inputValue, seen, getters);
+            if (item !== excludedStream) {
+              output[key][d] = item;
+            }
+          }
+        });
+      } else {
+        output[key] = withoutStreams(sourceValue, seen, getters);
+      }
+    }
+  }
+}
+
 export default class Client {
 
   /**
@@ -706,43 +983,8 @@ export default class Client {
    * @return void
    */
   static convert(input: $tea.Model, output: $tea.Model): void {
-    if (!output) {
-      return;
-    }
-    let inputModel = Object.assign({}, input);
-    let constructor = <any>output.constructor;
-    let types = constructor.types();
-    // let constructor = <any>output.constructor;
-    for (let key of Object.keys(constructor.names())) {
-      if (inputModel[key] !== null && inputModel[key] !== undefined) {
-        if (isModelClass(types[key])) {
-          output[key] = new types[key](output[key]);
-          Client.convert(inputModel[key], output[key]);
-        } else if (types[key] && types[key].type === 'array') {
-          output[key] = inputModel[key].map(function (d) {
-            if (isModelClass(types[key].itemType)) {
-              var item = new types[key].itemType({});
-              Client.convert(d, item);
-              return item;
-            }
-            return d;
-          });
-        } else if (types[key] && types[key].type === 'map') {
-          output[key] = {};
-          Object.keys(inputModel[key]).map(function (d) {
-            if (isModelClass(types[key].valueType)) {
-              var item = new types[key].valueType({});
-              Client.convert(inputModel[key][d], item);
-              output[key][d] = item;
-            } else {
-              output[key][d] = inputModel[key][d];
-            }
-          });
-        } else {
-          output[key] = inputModel[key];
-        }
-      }
-    }
+    const getters: GetterCache = new WeakMap();
+    convertModel(input, output, getters);
   }
 
   /**

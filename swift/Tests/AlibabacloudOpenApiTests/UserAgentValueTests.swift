@@ -11,11 +11,11 @@ final class UserAgentValueTests: XCTestCase {
         return ua
     }()
     private let officialBlock: String = " acua/0.5.0 (" + Utils.formatUserAgentFields(Utils.officialUserAgentFields()) + ")"
-    private let wireBlock: String = " acua/0.5.0 (" + Utils.formatUserAgentFields(Utils.officialUserAgentFields("y", "access_key", "static_ak")) + ")"
-    private let wireBlockWithKnownAkSource: String = (" acua/0.5.0 (" + Utils.formatUserAgentFields(Utils.officialUserAgentFields("y", "access_key", "static_ak")) + ")").replacingOccurrences(of: "cp=u,a", with: "cp=p,a")
-    private let anonymousBlock: String = " acua/0.5.0 (" + Utils.formatUserAgentFields(Utils.officialUserAgentFields("y", "anonymous", nil)) + ")"
-    private let bearerBlock: String = " acua/0.5.0 (" + Utils.formatUserAgentFields(Utils.officialUserAgentFields("y", "bearer", nil)) + ")"
-    private let idTokenBlock: String = " acua/0.5.0 (" + Utils.formatUserAgentFields(Utils.officialUserAgentFields("y", "id_token", nil)) + ")"
+    private let wireBlock: String = phase2UserAgentBlock("access_key", "static_ak")
+    private let wireBlockWithKnownAkSource: String = phase2UserAgentBlock("access_key", "static_ak").replacingOccurrences(of: "cp=u,a", with: "cp=p,a")
+    private let anonymousBlock: String = phase2UserAgentBlock("anonymous", nil)
+    private let bearerBlock: String = phase2UserAgentBlock("bearer", nil)
+    private let idTokenBlock: String = phase2UserAgentBlock("id_token", nil)
 
     func testOfficialFieldsCarryRealVersionWithoutLeadingV() {
         let d = Utils.officialUserAgentFields()["d"]!
@@ -69,6 +69,31 @@ final class UserAgentValueTests: XCTestCase {
         XCTAssertEqual(Utils.detectedAgents(["QODER_WORK_INTEGRATION_PRODUCT": "1"]), "u")
         XCTAssertEqual(Utils.detectedAgents(["QODER_WORK_INTEGRATION_PRODUCT": "1", "AGENT": "my-agent"]), "g")
         XCTAssertEqual(Utils.detectedAgents(["AGENT": "custom"]), "g")
+    }
+
+    func testRequestMetadataAddsPhase2FieldsWithoutChangingCallerOrNoMetadataHelpers() {
+        var headers = ["User-Agent": "caller-ua"]
+        Utils.applyUserAgentForAuthTypeWithSnapshot(&headers, "configured", false, "a", "AK", "sts", "p,t",
+                                                    endpointSource: "l", productVersion: "2.3.4")
+        XCTAssertEqual(headers.count, 1)
+        let value = headers["user-agent"] ?? ""
+        XCTAssertTrue(value.contains(" acua/1.0.0 ("), value)
+        XCTAssertTrue(value.contains("ac=y"), value)
+        XCTAssertTrue(value.contains("cp=p,t"), value)
+        XCTAssertTrue(value.contains("ep=l"), value)
+        XCTAssertTrue(value.contains("pv=2.3.4"), value)
+        XCTAssertTrue(value.contains("acuc/0.1 (caller-ua)"), value)
+        let invalidSource = Utils.getUserAgentValue("configured", false, asyncCall: "a",
+                                                    credentialType: "sts", credentialPath: "p,t",
+                                                    endpointSource: "invalid", productVersion: "2.3.4")
+        XCTAssertTrue(invalidSource.contains("ep=u"), invalidSource)
+        XCTAssertTrue(invalidSource.contains("pv=2.3.4"), invalidSource)
+
+        var legacyHeaders = ["User-Agent": "caller-ua"]
+        Utils.applyUserAgentForAuthTypeWithSnapshot(&legacyHeaders, "configured", false, "a", "AK", "sts", "p,t")
+        XCTAssertTrue(legacyHeaders["user-agent"]?.contains(" acua/0.5.0 (") == true)
+        XCTAssertFalse(legacyHeaders["user-agent"]?.contains("ep=") ?? true)
+        XCTAssertFalse(legacyHeaders["user-agent"]?.contains("pv=") ?? true)
     }
 
     func testDefaultIncludesOfficialBlockAndAppendsCallerSegment() {
@@ -259,6 +284,13 @@ final class UserAgentValueTests: XCTestCase {
         ]))
         return box.value
     }
+}
+
+private func phase2UserAgentBlock(_ credentialType: String, _ providerName: String?) -> String {
+    var fields = Utils.officialUserAgentFields("y", credentialType, providerName)
+    fields["ep"] = "p"
+    fields["pv"] = "n"
+    return " acua/1.0.0 (" + Utils.formatUserAgentFields(fields) + ")"
 }
 
 private final class HeaderBox {

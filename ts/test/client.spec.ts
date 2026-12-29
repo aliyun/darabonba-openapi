@@ -15,12 +15,18 @@ import * as $dara from '@darabonba/typescript';
 import * as $_error from '../src/exceptions/error';
 import POP, * as $POP from '@alicloud/gateway-pop';
 
-const UA_BLOCK = ' acua/0.5.0 (' + (UserAgent as any).formatUserAgentFields(
-  (UserAgent as any).officialUserAgentFields('y', 'sts', 'static_sts')) + ')';
+const UA_BLOCK = ' acua/1.0.0 (' + (UserAgent as any).formatUserAgentFields({
+  ...(UserAgent as any).officialUserAgentFields('y', 'sts', 'static_sts'),
+  ep: 'p',
+  pv: 'n',
+}) + ')';
 // Released credential packages omit the acquisition path; the candidate
 // reports the caller parameter source, so the wire block can carry p,t.
-const UA_BLOCK_CANDIDATE = ' acua/0.5.0 (' + (UserAgent as any).formatUserAgentFields(
-  (UserAgent as any).officialUserAgentFields('y', 'sts', 'static_sts', 'p,t')) + ')';
+const UA_BLOCK_CANDIDATE = ' acua/1.0.0 (' + (UserAgent as any).formatUserAgentFields({
+  ...(UserAgent as any).officialUserAgentFields('y', 'sts', 'static_sts', 'p,t'),
+  ep: 'p',
+  pv: 'n',
+}) + ')';
 
 const server = http.createServer((req, res) => {
   if (req.headers['timeout'] === 'true') {
@@ -524,7 +530,7 @@ describe('$openapi', function () {
     assert.strictEqual(headers["raw-body"], "key1=value&key2=1&key3=true");
     let regexp = /Action=TestAPI&Format=json&Version=2022-06-01&Timestamp=.+&SignatureNonce=.+&global-query=global-value&key1=value&key2=1&key3=true&SecurityToken=token&SignatureMethod=HMAC-SHA1&SignatureVersion=1\.0&AccessKeyId=ak&Signature=.+/;
     assert.ok(regexp.test(headers["raw-query"]));
-    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/1.0.0 (") !== -1);
     assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
     assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["global-key"], "global-value");
@@ -594,7 +600,7 @@ describe('$openapi', function () {
     assert.strictEqual(headers["raw-body"], "key1=value&key2=1&key3=true");
     let regexp = /Action=TestAPI&Format=json&Version=2022-06-01&Timestamp=.+&SignatureNonce=.+&global-query=global-value&key1=value&key2=1&key3=true/;
     assert.ok(regexp.test(headers["raw-query"]));
-    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/1.0.0 (") !== -1);
     assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
     assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["global-key"], "global-value");
@@ -638,7 +644,7 @@ describe('$openapi', function () {
     let headers = result["headers"];
     assert.strictEqual(headers["raw-body"], "key1=value&key2=1&key3=true");
     assert.strictEqual(headers["raw-query"], "global-query=global-value&key1=value&key2=1&key3=true");
-    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/1.0.0 (") !== -1);
     assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
     assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["x-acs-version"], "2022-06-01");
@@ -761,7 +767,7 @@ describe('$openapi', function () {
     let headers = result["headers"];
     assert.strictEqual(headers["raw-body"], "{\"key1\":\"value\",\"key2\":1,\"key3\":true}");
     assert.strictEqual(headers["raw-query"], "global-query=global-value&key1=value&key2=1&key3=true");
-    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/1.0.0 (") !== -1);
     assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
     assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["x-acs-version"], "2022-06-01");
@@ -810,7 +816,7 @@ describe('$openapi', function () {
     let headers = result["headers"];
     assert.strictEqual(headers["raw-body"], "key1=value&key2=1&key3=true");
     assert.strictEqual(headers["raw-query"], "global-query=global-value&key1=value&key2=1&key3=true");
-    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/1.0.0 (") !== -1);
     assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
     assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["x-acs-version"], "2022-06-01");
@@ -893,7 +899,7 @@ describe('$openapi', function () {
     let headers = result["headers"];
     assert.strictEqual(headers["raw-body"], "{\"key1\":\"value\",\"key2\":1,\"key3\":true}");
     assert.strictEqual(headers["raw-query"], "global-query=global-value&key1=value&key2=1&key3=true&Format=json");
-    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/1.0.0 (") !== -1);
     assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
     assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["x-acs-version"], "2022-06-01");
@@ -940,7 +946,7 @@ describe('$openapi', function () {
     let headers = result["headers"];
     assert.strictEqual(headers["raw-body"], "key1=value&key2=1&key3=true");
     assert.strictEqual(headers["raw-query"], "global-query=global-value&key1=value&key2=1&key3=true");
-    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/1.0.0 (") !== -1);
     assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
     assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["x-acs-version"], "2022-06-01");
@@ -1022,7 +1028,7 @@ describe('$openapi', function () {
     let headers = result["headers"];
     assert.strictEqual(headers["raw-body"], "{\"key1\":\"value\",\"key2\":1,\"key3\":true}");
     assert.strictEqual(headers["raw-query"], "global-query=global-value&key1=value&key2=1&key3=true");
-    assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+    assert.ok(String(headers["user-agent"]).indexOf(" acua/1.0.0 (") !== -1);
     assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
     assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
     assert.strictEqual(headers["x-acs-version"], "2022-06-01");
@@ -1071,7 +1077,7 @@ describe('$openapi', function () {
       let headers = event["headers"];
       assert.strictEqual(headers["raw-body"], "{\"key1\":\"value\",\"key2\":1,\"key3\":true}");
       assert.strictEqual(headers["raw-query"], "global-query=global-value&key1=value&key2=1&key3=true");
-      assert.ok(String(headers["user-agent"]).indexOf(" acua/0.5.0 (") !== -1);
+      assert.ok(String(headers["user-agent"]).indexOf(" acua/1.0.0 (") !== -1);
     assert.ok(String(headers["user-agent"]).indexOf("ac=y") !== -1);
     assert.ok(String(headers["user-agent"]).endsWith(" acuc/0.1 (config.userAgent)"));
       assert.strictEqual(headers["x-acs-version"], "2022-06-01");
@@ -2903,6 +2909,8 @@ describe('extra client coverage', function () {
       const wire = String(event["headers"]["user-agent"]);
       assert.ok(wire.indexOf("cp=e,t,r,t") !== -1, wire);
       checked = true;
+      // All events share the same response headers, so assert on the first event.
+      break;
     }
     assert.ok(checked);
     assert.strictEqual(env.credential.calls, 1);
@@ -2930,5 +2938,825 @@ describe('extra client coverage', function () {
       createOpenApiRequest(), createRuntimeOptions());
     const wire = String(result.headers["user-agent"]);
     assert.ok(wire.indexOf("cp=n") !== -1, wire);
+  });
+
+  class Phase2GeneratedClient extends OpenApi {
+    constructor(config: $OpenApiUtil.Config, resolvedEndpoint?: string) {
+      super(config);
+      if (resolvedEndpoint !== undefined) {
+        this._endpoint = resolvedEndpoint;
+      }
+      if (this._attributeMap && this._attributeMap.key) {
+        this._attributeMap.key["productVersion"] = "1.2.3";
+        if (config.endpoint) {
+          this._attributeMap.key["endpointSource"] = "p";
+        } else if (this._endpoint) {
+          this._attributeMap.key["endpointSource"] = "l";
+        } else {
+          this._attributeMap.key["endpointSource"] = "u";
+        }
+      }
+    }
+  }
+
+  class UnmarkedClient extends OpenApi {}
+
+  function localConfig(withEndpoint: boolean = true): $OpenApiUtil.Config {
+    const port = (server.address() as AddressInfo).port;
+    return new $OpenApiUtil.Config({
+      protocol: "HTTP",
+      endpoint: withEndpoint ? `127.0.0.1:${port}` : undefined,
+    });
+  }
+
+  it("reports direct core phase2 metadata on an actual request", async function () {
+    const client = new OpenApi(localConfig());
+    const result = await client.callApi(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    for (const expected of [" acua/1.0.0 (", "ep=p", "pv=n", "d=openapi-core@" + require('../package.json').version]) {
+      assert.ok(wire.indexOf(expected) !== -1, `${expected}: ${wire}`);
+    }
+    assert.ok(wire.indexOf(" acua/0.5.0 (") === -1, wire);
+    assert.ok(wire.indexOf("f=") === -1, wire);
+    assert.strictEqual((wire.match(/acua\/1\.0\.0/g) || []).length, 1, wire);
+
+    const withoutEndpoint = new OpenApi(localConfig(false));
+    assert.strictEqual(withoutEndpoint._attributeMap.key["productVersion"], "n");
+    assert.strictEqual(withoutEndpoint._attributeMap.key["endpointSource"], "u");
+    withoutEndpoint._attributeMap = undefined;
+    assert.strictEqual((withoutEndpoint as any).userAgentMetadata, undefined);
+
+    const localRules = new OpenApi(localConfig(false));
+    localRules._attributeMap.key["endpointSource"] = "u";
+    localRules._endpointRule = "example.com";
+    assert.strictEqual((localRules as any).userAgentMetadata, undefined);
+    assert.strictEqual((localRules as any).applyUserAgent, undefined);
+  });
+
+  it("reports generated product releases and local endpoint resolution", async function () {
+    const local = new Phase2GeneratedClient(localConfig(false), localConfig().endpoint);
+    const result = await local.callApi(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf("ep=l") !== -1, wire);
+    assert.ok(wire.indexOf("pv=1.2.3") !== -1, wire);
+
+    const explicit = new Phase2GeneratedClient(localConfig());
+    const explicitResult = await explicit.callApi(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.ok(String(explicitResult.headers["user-agent"]).indexOf("ep=p") !== -1);
+
+    const unknown = new Phase2GeneratedClient(localConfig(false));
+    unknown._endpoint = localConfig().endpoint;
+    const unknownResult = await unknown.callApi(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.ok(String(unknownResult.headers["user-agent"]).indexOf("ep=u") !== -1);
+  });
+
+  it("preserves caller-owned official UA when insights are disabled and SPI changes the host", async function () {
+    const config = localConfig();
+    config.endpoint = "original.invalid";
+    config.disableSdkUserAgentInsights = true;
+    config.userAgent = "caller acua/1.0.0 (ep=p;pv=1.2.3)";
+    const client = new OpenApi(config);
+    const selectedEndpoint = localConfig().endpoint;
+    client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any) => {
+        context.configuration.endpoint = selectedEndpoint;
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = context.configuration.endpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.includes("caller acua/1.0.0 (ep=p;pv=1.2.3)"), wire);
+    assert.ok(!wire.includes("ep=u"), wire);
+  });
+
+  it("updates only the SDK endpoint source field in existing headers", function () {
+    const headers = {
+      "User-Agent": "caller acua/1.0.0 (ep=p;pv=1.2.3) acuc/0.1 (custom)",
+      "x-unrelated": "unchanged",
+    };
+    UserAgent.applyUserAgentEndpointSource(headers, "l");
+    assert.strictEqual(headers["User-Agent"], "caller acua/1.0.0 (ep=l;pv=1.2.3) acuc/0.1 (custom)");
+    assert.strictEqual(headers["x-unrelated"], "unchanged");
+    UserAgent.applyUserAgentEndpointSource(headers, "invalid");
+    assert.strictEqual(headers["User-Agent"], "caller acua/1.0.0 (ep=l;pv=1.2.3) acuc/0.1 (custom)");
+    UserAgent.applyUserAgentEndpointSource(undefined as any, "u");
+  });
+
+  it("reports POP endpointMap resolution as local on an actual request", async function () {
+    const config = localConfig(false);
+    config.regionId = "cn-hangzhou";
+    config.signatureVersion = "v4";
+    config.endpointMap = { "cn-hangzhou": localConfig().endpoint };
+    const client = new OpenApi(config);
+    client._productId = "test";
+    // Generated product clients assign these protected fields after super(config).
+    client._endpointMap = config.endpointMap;
+    client.setGatewayClient(new POP());
+    const result = await client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf(";ep=l;") !== -1, wire);
+  });
+
+  it("reports productId-only local endpoint resolution as local", async function () {
+    const config = localConfig(false);
+    config.signatureVersion = "v4";
+    const client = new OpenApi(config);
+    client._productId = "test";
+    const localEndpoint = localConfig().endpoint;
+    client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any) => {
+        context.configuration.endpoint = localEndpoint;
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = context.configuration.endpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf(";ep=l;") !== -1, wire);
+  });
+
+  it("preserves an explicit provided source when SPI keeps the final authority", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    const localEndpoint = env.client._endpoint;
+    env.client._endpoint = "original.invalid";
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any, attributeMap: any) => {
+        context.configuration.endpoint = localEndpoint;
+        attributeMap.key["endpointSource"] = "p";
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = context.configuration.endpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf(";ep=p;") !== -1, wire);
+  });
+
+  it("reports a different Host pre-set by configuration SPI as unknown", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    const localEndpoint = env.client._endpoint;
+    env.client._endpoint = "original.invalid";
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any, attributeMap: any) => {
+        context.request.headers["host"] = localEndpoint;
+        attributeMap.key["endpointSource"] = "s";
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.strictEqual(result.headers["host"], localEndpoint);
+    assert.ok(wire.indexOf(";ep=u;") !== -1, wire);
+  });
+
+  it("preserves an explicit source for an equivalent final DNS authority", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    const host = env.client._endpoint.replace("127.0.0.1", "localhost");
+    env.client._endpoint = "original.invalid";
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any, attributeMap: any) => {
+        context.configuration.endpoint = host.toUpperCase();
+        attributeMap.key["endpointSource"] = "p";
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = host;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf(";ep=p;") !== -1, wire);
+  });
+
+  it("treats a trailing DNS root dot as the same final authority", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    env.client._attributeMap.attributes = {};
+    const host = env.client._endpoint.replace("127.0.0.1", "localhost.");
+    env.client._endpoint = "original.invalid";
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any, attributeMap: any) => {
+        context.configuration.endpoint = host.replace("localhost.", "localhost").toUpperCase();
+        attributeMap.key["endpointSource"] = "p";
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = host;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf(";ep=p;") !== -1, wire);
+  });
+
+  it("calibrates the final Host when configured endpoint is empty", async function () {
+    const client = new OpenApi(localConfig(false));
+    client._attributeMap.key["endpointSource"] = "l";
+    const finalHost = localConfig().endpoint;
+    client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any) => {
+        context.configuration.endpoint = undefined;
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = finalHost;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf(";ep=u;") !== -1, wire);
+  });
+
+  it("does not rewrite a configuration callback's own User-Agent", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    const finalHost = env.client._endpoint;
+    const gatewayUserAgent = "gateway-config acua/1.0.0 (ep=p;pv=n)";
+    env.client._endpoint = "original.invalid";
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any) => {
+        context.request.headers = { "User-Agent": gatewayUserAgent };
+        context.request.userAgent = gatewayUserAgent;
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = finalHost;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.strictEqual(String(result.headers["user-agent"]), gatewayUserAgent);
+  });
+
+  it("does not rewrite a mixed-case gateway User-Agent variant", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    const finalHost = env.client._endpoint;
+    const gatewayUserAgent = "gateway-request acua/1.0.0 (ep=p;pv=n)";
+    let responseGatewayUserAgent: string;
+    env.client._endpoint = "original.invalid";
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async () => {},
+      modifyRequest: async (context: any) => {
+        context.request.headers = {
+          "User-Agent": gatewayUserAgent,
+          "user-agent": context.request.userAgent,
+          host: finalHost,
+        };
+      },
+      modifyResponse: async (context: any) => {
+        responseGatewayUserAgent = context.request.headers["User-Agent"];
+      },
+    });
+    await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.strictEqual(responseGatewayUserAgent, gatewayUserAgent);
+  });
+
+  it("keeps unmarked subclasses on ep=u without pv and honors endpointOverride", async function () {
+    const unmarked = new UnmarkedClient(localConfig());
+    assert.deepStrictEqual(unmarked._attributeMap.key, {});
+    const unmarkedResult = await unmarked.callApi(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const unmarkedWire = String(unmarkedResult.headers["user-agent"]);
+    assert.ok(unmarkedWire.indexOf(" acua/1.0.0 (") !== -1, unmarkedWire);
+    assert.ok(unmarkedWire.indexOf("ep=u") !== -1, unmarkedWire);
+    assert.ok(unmarkedWire.indexOf("pv=") === -1, unmarkedWire);
+
+    const generated = new Phase2GeneratedClient(localConfig(false), localConfig().endpoint);
+    const request = createOpenApiRequest();
+    request.endpointOverride = localConfig().endpoint;
+    const overrideResult = await generated.callApi(spiParams("Anonymous"), request, createRuntimeOptions());
+    const overrideWire = String(overrideResult.headers["user-agent"]);
+    assert.ok(overrideWire.indexOf("ep=p") !== -1, overrideWire);
+    assert.ok(overrideWire.indexOf("ep=l") === -1, overrideWire);
+  });
+
+  it("keeps the assembled User-Agent visible to configuration SPI", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    let configuredUserAgent: string;
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any) => {
+        configuredUserAgent = context.request.userAgent;
+        assert.strictEqual(context.request.headers["user-agent"], configuredUserAgent);
+        assert.ok(configuredUserAgent.indexOf(" acua/1.0.0 (") !== -1, configuredUserAgent);
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = context.configuration.endpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.strictEqual(result.headers["user-agent"], configuredUserAgent);
+  });
+
+  it("uses the final SPI endpoint decision and preserves the request caller", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    const localEndpoint = env.client._endpoint;
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any) => {
+        context.configuration.endpoint = "changed.invalid";
+        context.request.headers["x-configuration"] = "preserved";
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = localEndpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const request = createOpenApiRequest();
+    request.headers["User-Agent"] = "request-caller";
+    const result = await env.client.execute(spiParams("Anonymous"), request, createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.strictEqual(result.headers["x-configuration"], "preserved");
+    assert.ok(wire.indexOf("ep=u") !== -1, wire);
+    assert.ok(wire.indexOf("pv=n") !== -1, wire);
+    assert.ok(wire.indexOf("acuc/0.1 (request-caller)") !== -1, wire);
+    assert.strictEqual((wire.match(/acua\/1\.0\.0/g) || []).length, 1, wire);
+  });
+
+  it("rebuilds SDK metadata when configuration SPI replaces the request headers", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    env.client._attributeMap.key = undefined;
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any) => {
+        context.request = {
+          ...context.request,
+          headers: undefined,
+          userAgent: undefined,
+        };
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = context.configuration.endpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const request = createOpenApiRequest();
+    request.endpointOverride = env.client._endpoint;
+    const result = await env.client.execute(spiParams("Anonymous"), request, createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf("acua/1.0.0") !== -1, wire);
+    assert.ok(wire.indexOf("ep=p") !== -1, wire);
+    assert.ok(wire.indexOf("pv=") === -1, wire);
+  });
+
+  it("preserves a separate request User-Agent property when rebuilding replaced headers", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any) => {
+        context.request = {
+          ...context.request,
+          headers: undefined,
+          userAgent: "gateway-property",
+        };
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = context.configuration.endpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.strictEqual(String(result.headers["user-agent"]), "gateway-property");
+  });
+
+  it("preserves a custom request property while correcting only the SDK header", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    const finalHost = env.client._endpoint;
+    env.client._endpoint = "original.invalid";
+    let seenProperty: string;
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any) => {
+        context.request.userAgent = "gateway-property";
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = finalHost;
+      },
+      modifyResponse: async (context: any) => {
+        seenProperty = context.request.userAgent;
+      },
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.strictEqual(seenProperty, "gateway-property");
+    assert.ok(String(result.headers["user-agent"]).indexOf(";ep=u;") !== -1);
+  });
+
+  it("updates SDK metadata when configuration SPI freezes headers", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any) => {
+        context.request.headers = Object.freeze({
+          ...context.request.headers,
+          host: context.configuration.endpoint,
+        });
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf("ep=p") !== -1, wire);
+    assert.ok(wire.indexOf("pv=n") !== -1, wire);
+  });
+
+  it("reports an unconfirmed final request host change as unknown", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    const localEndpoint = env.client._endpoint;
+    env.client._endpoint = "original.invalid";
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async () => {},
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = localEndpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const request = createOpenApiRequest();
+    request.endpointOverride = "original.invalid";
+    request.headers["User-Agent"] = "request-caller";
+    const result = await env.client.execute(spiParams("Anonymous"), request, createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.strictEqual(result.headers["host"], localEndpoint);
+    assert.ok(wire.indexOf("ep=u") !== -1, wire);
+    assert.ok(wire.indexOf("ep=p") === -1, wire);
+    assert.ok(wire.indexOf("acuc/0.1 (request-caller)") !== -1, wire);
+    assert.strictEqual((wire.match(/acua\/1\.0\.0/g) || []).length, 1, wire);
+  });
+
+  it("updates the SDK segment on frozen final headers without deleting or renaming keys", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    const localEndpoint = env.client._endpoint;
+    env.client._endpoint = "original.invalid";
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async () => {},
+      modifyRequest: async (context: any) => {
+        context.request.headers = Object.freeze({
+          ...context.request.headers,
+          host: localEndpoint,
+          "User-Agent": context.request.userAgent,
+        });
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf("ep=u") !== -1, wire);
+    assert.strictEqual((wire.match(/acua\/1\.0\.0/g) || []).length, 1, wire);
+  });
+
+  it("preserves a User-Agent explicitly replaced by request SPI", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    const localEndpoint = env.client._endpoint;
+    env.client._endpoint = "original.invalid";
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async () => {},
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = localEndpoint;
+        context.request.headers["User-Agent"] = "spi-custom";
+      },
+      modifyResponse: async () => {},
+    });
+    const request = createOpenApiRequest();
+    request.endpointOverride = "original.invalid";
+    const result = await env.client.execute(spiParams("Anonymous"), request, createRuntimeOptions());
+    assert.strictEqual(result.headers["host"], localEndpoint);
+    assert.strictEqual(result.headers["user-agent"], "spi-custom");
+  });
+
+  it("allows SPI to confirm an SPI-selected final endpoint", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    const localEndpoint = env.client._endpoint;
+    env.client._endpoint = "original.invalid";
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any, attributeMap: any) => {
+        context.configuration.endpoint = localEndpoint;
+        attributeMap.key["endpointSource"] = "s";
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = localEndpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf("ep=s") !== -1, wire);
+    assert.ok(wire.indexOf("pv=n") !== -1, wire);
+
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any, attributeMap: any) => {
+        attributeMap.key["endpointSource"] = "invalid";
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = localEndpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const invalidResult = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.ok(String(invalidResult.headers["user-agent"]).indexOf("ep=u") !== -1);
+  });
+
+  it("accepts an explicit SPI source when the endpoint is unchanged", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    const localEndpoint = env.client._endpoint;
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any, attributeMap: any) => {
+        attributeMap.key["endpointSource"] = "l";
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = localEndpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    const wire = String(result.headers["user-agent"]);
+    assert.ok(wire.indexOf("ep=l") !== -1, wire);
+  });
+
+  it("does not inherit a stale location source or leak SPI writes into the next request", async function () {
+    const stale = spiSnapshotClient("", "", "sts");
+    const localEndpoint = stale.client._endpoint;
+    stale.client._endpoint = "original.invalid";
+    stale.client._attributeMap.key["endpointSource"] = "s";
+    stale.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any) => {
+        context.configuration.endpoint = "changed.invalid";
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = localEndpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const staleResult = await stale.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.ok(String(staleResult.headers["user-agent"]).indexOf("ep=u") !== -1);
+    assert.strictEqual(stale.client._attributeMap.key["endpointSource"], "s");
+
+    const isolated = spiSnapshotClient("", "", "sts");
+    isolated.client._attributeMap.key["endpointSource"] = "l";
+    isolated.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any, attributeMap: any) => {
+        context.configuration.endpoint = "changed.invalid";
+        attributeMap.key["endpointSource"] = "s";
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = localEndpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    await isolated.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.strictEqual(isolated.client._attributeMap.key["endpointSource"], "l");
+    isolated.client.setGatewayClient(<any>{
+      modifyConfiguration: async () => {},
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = localEndpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const nextResult = await isolated.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.ok(String(nextResult.headers["user-agent"]).indexOf("ep=l") !== -1);
+  });
+
+  it("preserves non-UA SPI state across requests while isolating UA provenance", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    env.client._attributeMap.key["endpointSource"] = "l";
+    env.client._attributeMap.key["x-delete"] = "before";
+    env.client._attributeMap.attributes = { "x-delete-attr": "before" };
+    const seen: string[] = [];
+    const seenAttributes: string[] = [];
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any, attributeMap: any) => {
+        seen.push(attributeMap.key["x-spi-state"]);
+        seenAttributes.push(attributeMap.attributes["x-state-attr"]);
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = env.client._endpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async (context: any, attributeMap: any) => {
+        attributeMap.key["x-spi-state"] = "first-completed";
+        delete attributeMap.key["x-delete"];
+        attributeMap.attributes["x-state-attr"] = "persisted";
+        delete attributeMap.attributes["x-delete-attr"];
+        attributeMap.key["endpointSource"] = "s";
+      },
+    });
+
+    await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.deepStrictEqual(seen, [undefined, "first-completed"]);
+    assert.strictEqual(env.client._attributeMap.key["x-spi-state"], "first-completed");
+    assert.strictEqual(env.client._attributeMap.key["endpointSource"], "l");
+    assert.strictEqual(env.client._attributeMap.key["x-delete"], undefined);
+    assert.deepStrictEqual(seenAttributes, [undefined, "persisted"]);
+    assert.strictEqual(env.client._attributeMap.attributes["x-state-attr"], "persisted");
+    assert.strictEqual(env.client._attributeMap.attributes["x-delete-attr"], undefined);
+  });
+
+  it("keeps the provided source for an equivalent configuration authority without explicit SPI metadata", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    const finalHost = env.client._endpoint.replace("127.0.0.1", "localhost");
+    env.client._endpoint = finalHost;
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any) => {
+        context.configuration.endpoint = finalHost.toUpperCase();
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = finalHost;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.ok(String(result.headers["user-agent"]).indexOf("ep=p") !== -1);
+  });
+
+  it("treats an SPI-cleared attribute key as an empty request map", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any, attributeMap: any) => {
+        attributeMap.key = undefined;
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = context.configuration.endpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.ok(String(result.headers["user-agent"]).indexOf("ep=p") !== -1);
+  });
+
+  it("copies frozen headers before rebuilding a missing SDK User-Agent", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any) => {
+        context.request.headers = Object.freeze({ host: context.configuration.endpoint });
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.ok(String(result.headers["user-agent"]).indexOf("acua/1.0.0") !== -1);
+  });
+
+  it("initializes an absent shared attribute map before public execute", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    env.client._attributeMap = undefined;
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any, attributeMap: any) => {
+        attributeMap.key["x-initialized"] = "yes";
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = context.configuration.endpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.ok(String(result.headers["user-agent"]).indexOf("acua/1.0.0") !== -1);
+    assert.strictEqual(env.client._attributeMap.key["x-initialized"], "yes");
+  });
+
+  it("merges suffix-enriched SPI changes without persisting the default suffix", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    env.client._endpointSuffix = "example.net";
+    const seen: string[] = [];
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any, attributeMap: any) => {
+        assert.strictEqual(attributeMap.key["endpointSuffix"], "example.net");
+        seen.push(attributeMap.key["x-spi-state"]);
+        attributeMap.key["x-spi-state"] = "persisted";
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = context.configuration.endpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async () => {},
+    });
+    await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), createRuntimeOptions());
+    assert.deepStrictEqual(seen, [undefined, "persisted"]);
+    assert.strictEqual(env.client._attributeMap.key["endpointSuffix"], undefined);
+  });
+
+  it("keeps endpoint provenance isolated across concurrent SPI callbacks", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any, attributeMap: any) => {
+        const marker = context.request.headers["x-provenance-case"];
+        await new Promise(resolve => setTimeout(resolve, marker === "location" ? 20 : 0));
+        attributeMap.key["endpointSource"] = marker === "location" ? "s" : "l";
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = context.configuration.endpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async (context: any, attributeMap: any) => {
+        attributeMap.attributes = { "x-provenance-case": context.request.headers["x-provenance-case"] };
+        attributeMap.key = null;
+      },
+    });
+    const location = createOpenApiRequest();
+    location.headers["x-provenance-case"] = "location";
+    const local = createOpenApiRequest();
+    local.headers["x-provenance-case"] = "local";
+    const results = await Promise.all([
+      env.client.execute(spiParams("Anonymous"), location, createRuntimeOptions()),
+      env.client.execute(spiParams("Anonymous"), local, createRuntimeOptions()),
+    ]);
+    assert.ok(String(results[0].headers["user-agent"]).indexOf("ep=s") !== -1);
+    assert.ok(String(results[1].headers["user-agent"]).indexOf("ep=l") !== -1);
+    assert.ok(env.client._attributeMap.attributes["x-provenance-case"]);
+  });
+
+  it("does not restore untouched values when concurrent SPI callbacks merge", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    env.client._attributeMap.key["x"] = "old";
+    env.client._attributeMap.attributes = { "x": "old" };
+    let notifyAStarted = () => {};
+    let releaseA = () => {};
+    const aStarted = new Promise<void>(resolve => { notifyAStarted = resolve; });
+    const aReleased = new Promise<void>(resolve => { releaseA = resolve; });
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async (context: any, attributeMap: any) => {
+        if (context.request.headers["x-merge-case"] === "a") {
+          notifyAStarted();
+          await aReleased;
+        }
+      },
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = context.configuration.endpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async (context: any, attributeMap: any) => {
+        if (context.request.headers["x-merge-case"] === "b") {
+          attributeMap.key["x"] = "new";
+          attributeMap.attributes["x"] = "new";
+        }
+      },
+    });
+    const requestA = createOpenApiRequest();
+    requestA.headers["x-merge-case"] = "a";
+    const requestB = createOpenApiRequest();
+    requestB.headers["x-merge-case"] = "b";
+    const pendingA = env.client.execute(spiParams("Anonymous"), requestA, createRuntimeOptions());
+    await aStarted;
+    await env.client.execute(spiParams("Anonymous"), requestB, createRuntimeOptions());
+    releaseA();
+    await pendingA;
+    assert.strictEqual(env.client._attributeMap.key["x"], "new");
+    assert.strictEqual(env.client._attributeMap.attributes["x"], "new");
+  });
+
+  it("isolates response SPI metadata between retry attempts", async function () {
+    const env = spiSnapshotClient("", "", "sts");
+    env.client._attributeMap.key["endpointSource"] = "l";
+    env.client._retryOptions = new $dara.RetryOptions({
+      retryable: true,
+      noRetryCondition: [],
+      retryCondition: [new $dara.RetryCondition({ exception: ["ClientError"], errorCode: ["Throttling"], maxAttempts: 2 })],
+    });
+    let attempts = 0;
+    env.client.setGatewayClient(<any>{
+      modifyConfiguration: async () => {},
+      modifyRequest: async (context: any) => {
+        context.request.headers["host"] = env.client._endpoint;
+        context.request.headers["user-agent"] = context.request.userAgent;
+      },
+      modifyResponse: async (context: any, attributeMap: any) => {
+        attributeMap.key["endpointSource"] = "s";
+        attempts++;
+        if (attempts === 1) {
+          throw new $_error.ClientError({ code: "Throttling", message: "retry once" });
+        }
+      },
+    });
+    const runtime = createRuntimeOptions();
+    runtime.maxAttempts = 2;
+    const result = await env.client.execute(spiParams("Anonymous"), createOpenApiRequest(), runtime);
+    assert.strictEqual(attempts, 2);
+    assert.ok(String(result.headers["user-agent"]).indexOf("ep=l") !== -1);
+    assert.strictEqual(env.client._attributeMap.key["endpointSource"], "l");
   });
 });

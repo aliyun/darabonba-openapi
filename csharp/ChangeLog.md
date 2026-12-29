@@ -1,3 +1,9 @@
+### 2026-12-28 Version 0.2.5
+
+- Resolve the Core package version from release metadata for User-Agent reporting. Generated clients that register their release after endpoint resolution also report their product package version and endpoint source; previously generated clients retain their existing User-Agent format.
+- Fix `ArgumentException` when building the `User-Agent` in .NET single-file applications. Read the `Core/` version from assembly metadata when the DLL has no file path.
+- The assembly version stays `0.2.0.0`. The file version matches this package version.
+
 ### 2026-12-15 Version 0.2.4
 
 - Normalize outbound `User-Agent` fields across synchronous and asynchronous request entry points, reuse a single credential snapshot per request, and preserve caller-provided `User-Agent` content when SDK user-agent enrichment is disabled.

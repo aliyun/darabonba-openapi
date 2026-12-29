@@ -1,6 +1,6 @@
 {
   "name": "@alicloud/openapi-core",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "description": "",
   "main": "dist/client.js",
   "scripts": {
@@ -26,7 +26,8 @@
     "@alicloud/credentials": "^2.4.8",
     "@alicloud/gateway-pop": "0.0.6",
     "@alicloud/gateway-spi": "^0.0.8",
-    "@darabonba/typescript": "^1.0.7"
+    "@darabonba/typescript": "^1.0.7",
+    "sax": "1.4.3"
   },
   "files": [
     "dist",

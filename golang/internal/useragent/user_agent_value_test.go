@@ -3,11 +3,39 @@ package useragent
 import (
 	"github.com/alibabacloud-go/darabonba-openapi/v2/utils"
 	"os"
+	"runtime/debug"
 	"strings"
 	"testing"
 
 	"github.com/alibabacloud-go/tea/dara"
 )
+
+func TestCoreVersionUsesResolvedRelease(t *testing.T) {
+	const path = "github.com/alibabacloud-go/darabonba-openapi/v2"
+	if coreVersion(nil, false) != "u" {
+		t.Fatal("missing build information must not claim a release")
+	}
+	original := userAgentCoreVersion
+	defer func() { userAgentCoreVersion = original }()
+	dep := &debug.Module{Path: path, Version: "v2.30.1"}
+	info := &debug.BuildInfo{Deps: []*debug.Module{{Path: path + "-other", Version: "v1.0.0"}, dep}}
+	for _, tt := range []struct {
+		replace *debug.Module
+		want    string
+	}{
+		{nil, "2.30.1"},
+		{&debug.Module{Path: path, Version: "v2.30.2-rc.1"}, "2.30.2-rc.1"},
+		{&debug.Module{Path: "/local/checkout"}, "u"},
+		{&debug.Module{Path: "example.org/private", Version: "v2.0.0"}, "u"},
+	} {
+		dep.Replace = tt.replace
+		userAgentCoreVersion = coreVersion(info, true)
+		header := dara.StringValue(GetUserAgentValue(nil, nil))
+		if !strings.Contains(header, ";d=openapi-core@"+tt.want+";") {
+			t.Errorf("expected core version %q in %q", tt.want, header)
+		}
+	}
+}
 
 // setEnv sets key for the current test and returns a function restoring the
 // previous value. testing.T.Setenv needs Go 1.17 and testing.T.Cleanup needs
@@ -496,6 +524,38 @@ func TestUserAgentCredentialPathWireGrammar(t *testing.T) {
 			t.Errorf("path %q became %q", valid, got)
 		}
 	}
+}
+
+func TestPhase2MetadataHelpers(t *testing.T) {
+	t.Run("unknown endpoint and absent product version degrade independently", func(t *testing.T) {
+		defer clearAgentEnv(t)()
+		got := dara.StringValue(getUserAgentValueWithMetadata(nil, nil, "n", nil, nil, nil, nil))
+		if !strings.Contains(got, "acua/1.0.0 (") || !strings.Contains(got, "ep=u") || strings.Contains(got, "pv=") {
+			t.Fatalf("got %q", got)
+		}
+	})
+
+	t.Run("anonymous metadata keeps its final source and product version", func(t *testing.T) {
+		defer clearAgentEnv(t)()
+		headers := map[string]*string{}
+		ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(headers, dara.String("caller"), nil, dara.String("n"), dara.String("Anonymous"), dara.String("access_key"), dara.String("c,a"), dara.String("s"), dara.String("1.2.3"))
+		got := dara.StringValue(headers["user-agent"])
+		for _, want := range []string{"acua/1.0.0 (", "ep=s", "pv=1.2.3", "cp=n", "acuc/0.1 (caller)"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+	})
+
+	t.Run("apply metadata uses the phase 2 official segment", func(t *testing.T) {
+		defer clearAgentEnv(t)()
+		headers := map[string]*string{}
+		applyUserAgentWithMetadata(headers, nil, nil, "n", nil, nil, dara.String("p"), dara.String("2.0.0"))
+		got := dara.StringValue(headers["user-agent"])
+		if !strings.Contains(got, "acua/1.0.0 (") || !strings.Contains(got, "ep=p") || !strings.Contains(got, "pv=2.0.0") {
+			t.Fatalf("got %q", got)
+		}
+	})
 }
 
 func TestApplyUserAgentRequestLevelPriority(t *testing.T) {

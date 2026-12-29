@@ -21,7 +21,7 @@ func assertDirectSTSPath(t *testing.T, userAgent string) {
 // released credentials package reports the parameter acquisition path.
 func assertDirectAccessKeyPath(t *testing.T, userAgent string) {
 	t.Helper()
-	if !strings.Contains(userAgent, ";ac=n;cp=p,a;d=openapi-core@2.2.7;l=Go/") {
+	if !strings.Contains(userAgent, ";ac=n;cp=p,a;") || !strings.Contains(userAgent, "d=openapi-core@u") || !strings.Contains(userAgent, "l=Go/") {
 		t.Fatalf("direct Config AK must report the parameter path: %q", userAgent)
 	}
 }

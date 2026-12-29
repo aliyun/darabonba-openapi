@@ -1,4 +1,5 @@
 import Credential;
+import SPI;
 
 /**
  * Get the User-Agent value written to the request header.
@@ -53,4 +54,28 @@ static async function credentialSnapshot(credential: Credential, authType: strin
  *   (sync-only languages report n, async-only report y, dual-form languages
  *   inspect the emitted sync/async entry).
  */
-static function applyUserAgentForAuthTypeWithSnapshot(headers: map[string]string, userAgent: string, disableSdkUserAgentInsights: boolean, asyncCall: string, authType: string, credentialType: string, credentialPath: string): void;
+static function applyUserAgentForAuthTypeWithSnapshot(headers: map[string]string, userAgent: string, disableSdkUserAgentInsights: boolean, asyncCall: string, authType: string, credentialType: string, credentialPath: string, endpointSource: string, productVersion: string): void;
+
+/**
+ * Apply the request User-Agent with the endpoint provenance and generated
+ * product version confirmed for this request. This is the metadata-aware form
+ * used by execute before and after the SPI configuration callback.
+ */
+static function applyUserAgentForAuthTypeWithSnapshotAndMetadata(headers: map[string]string, userAgent: string, disableSdkUserAgentInsights: boolean, asyncCall: string, authType: string, credentialType: string, credentialPath: string, endpointSource: string, productVersion: string): void;
+
+/**
+ * Replace only the SDK-owned ep field in an existing phase-2 User-Agent.
+ * Callers must first establish that the header still belongs to the SDK; a
+ * Gateway-written User-Agent is never rewritten by this helper.
+ */
+static function applyUserAgentEndpointSource(headers: map[string]string, endpointSource: string): void;
+
+/**
+ * Copy request-scoped SPI state without sharing its key or attributes containers.
+ */
+static function copyAttributeMap(source: SPI.AttributeMap): SPI.AttributeMap;
+
+/**
+ * Merge non-UA SPI changes while keeping endpointSource request-scoped.
+ */
+static function mergeAttributeMap(source: SPI.AttributeMap, before: SPI.AttributeMap, request: SPI.AttributeMap): void;

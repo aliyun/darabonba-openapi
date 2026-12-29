@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"time"
+
 	"github.com/alibabacloud-go/darabonba-openapi/v2/internal/useragent"
 
 	spi "github.com/alibabacloud-go/alibabacloud-gateway-spi/client"
@@ -73,7 +75,16 @@ func (client *Client) DoRPCRequestWithCtx(ctx context.Context, action *string, v
 	for dara.ShouldRetry(_runtime.RetryOptions, retryPolicyContext) {
 		_resultErr = nil
 		_backoffDelayTime := dara.GetBackoffDelay(_runtime.RetryOptions, retryPolicyContext)
-		dara.Sleep(_backoffDelayTime)
+		_backoffTimer := time.NewTimer(time.Duration(_backoffDelayTime) * time.Millisecond)
+		select {
+		case <-_backoffTimer.C:
+		case <-ctx.Done():
+			_backoffTimer.Stop()
+		}
+		if ctx.Err() != nil {
+			_resultErr = ctx.Err()
+			break
+		}
 
 		request_ = dara.NewRequest()
 		request_.Protocol = dara.String(dara.ToString(dara.Default(dara.StringValue(client.Protocol), dara.StringValue(protocol))))
@@ -219,7 +230,7 @@ func (client *Client) DoRPCRequestWithCtx(ctx context.Context, action *string, v
 
 		}
 
-		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		client.applyUserAgent(request, request_.Headers, dara.String("n"), authType, uaCredentialModel)
 		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -314,7 +325,16 @@ func (client *Client) DoROARequestWithCtx(ctx context.Context, action *string, v
 	for dara.ShouldRetry(_runtime.RetryOptions, retryPolicyContext) {
 		_resultErr = nil
 		_backoffDelayTime := dara.GetBackoffDelay(_runtime.RetryOptions, retryPolicyContext)
-		dara.Sleep(_backoffDelayTime)
+		_backoffTimer := time.NewTimer(time.Duration(_backoffDelayTime) * time.Millisecond)
+		select {
+		case <-_backoffTimer.C:
+		case <-ctx.Done():
+			_backoffTimer.Stop()
+		}
+		if ctx.Err() != nil {
+			_resultErr = ctx.Err()
+			break
+		}
 
 		request_ = dara.NewRequest()
 		request_.Protocol = dara.String(dara.ToString(dara.Default(dara.StringValue(client.Protocol), dara.StringValue(protocol))))
@@ -427,7 +447,7 @@ func (client *Client) DoROARequestWithCtx(ctx context.Context, action *string, v
 
 		}
 
-		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		client.applyUserAgent(request, request_.Headers, dara.String("n"), authType, uaCredentialModel)
 		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -522,7 +542,16 @@ func (client *Client) DoROAFormRequestWithCtx(ctx context.Context, action *strin
 	for dara.ShouldRetry(_runtime.RetryOptions, retryPolicyContext) {
 		_resultErr = nil
 		_backoffDelayTime := dara.GetBackoffDelay(_runtime.RetryOptions, retryPolicyContext)
-		dara.Sleep(_backoffDelayTime)
+		_backoffTimer := time.NewTimer(time.Duration(_backoffDelayTime) * time.Millisecond)
+		select {
+		case <-_backoffTimer.C:
+		case <-ctx.Done():
+			_backoffTimer.Stop()
+		}
+		if ctx.Err() != nil {
+			_resultErr = ctx.Err()
+			break
+		}
 
 		request_ = dara.NewRequest()
 		request_.Protocol = dara.String(dara.ToString(dara.Default(dara.StringValue(client.Protocol), dara.StringValue(protocol))))
@@ -636,7 +665,7 @@ func (client *Client) DoROAFormRequestWithCtx(ctx context.Context, action *strin
 
 		}
 
-		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), authType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		client.applyUserAgent(request, request_.Headers, dara.String("n"), authType, uaCredentialModel)
 		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
 			retriesAttempted++
@@ -785,7 +814,16 @@ func (client *Client) DoRequestWithCtx(ctx context.Context, params *openapiutil.
 	for dara.ShouldRetry(_runtime.RetryOptions, retryPolicyContext) {
 		_resultErr = nil
 		_backoffDelayTime := dara.GetBackoffDelay(_runtime.RetryOptions, retryPolicyContext)
-		dara.Sleep(_backoffDelayTime)
+		_backoffTimer := time.NewTimer(time.Duration(_backoffDelayTime) * time.Millisecond)
+		select {
+		case <-_backoffTimer.C:
+		case <-ctx.Done():
+			_backoffTimer.Stop()
+		}
+		if ctx.Err() != nil {
+			_resultErr = ctx.Err()
+			break
+		}
 
 		request_ = dara.NewRequest()
 		request_.Protocol = dara.String(dara.ToString(dara.Default(dara.StringValue(client.Protocol), dara.StringValue(params.Protocol))))
@@ -960,7 +998,7 @@ func (client *Client) DoRequestWithCtx(ctx context.Context, params *openapiutil.
 			}
 		}
 
-		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), params.AuthType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		client.applyUserAgent(request, request_.Headers, dara.String("n"), params.AuthType, uaCredentialModel)
 		if isWebSocket {
 			streamHandler := &websocketutils.StreamHandler{
 				UserHandler: wsHandler,
@@ -1048,6 +1086,7 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 	if endpointErr != nil {
 		return nil, endpointErr
 	}
+	requestEndpoint = cloneString(requestEndpoint)
 	_runtime := dara.NewRuntimeObject(map[string]interface{}{
 		"key":            dara.ToString(dara.Default(dara.StringValue(runtime.Key), dara.StringValue(client.Key))),
 		"cert":           dara.ToString(dara.Default(dara.StringValue(runtime.Cert), dara.StringValue(client.Cert))),
@@ -1081,7 +1120,16 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 	for dara.ShouldRetry(_runtime.RetryOptions, retryPolicyContext) {
 		_resultErr = nil
 		_backoffDelayTime := dara.GetBackoffDelay(_runtime.RetryOptions, retryPolicyContext)
-		dara.Sleep(_backoffDelayTime)
+		_backoffTimer := time.NewTimer(time.Duration(_backoffDelayTime) * time.Millisecond)
+		select {
+		case <-_backoffTimer.C:
+		case <-ctx.Done():
+			_backoffTimer.Stop()
+		}
+		if ctx.Err() != nil {
+			_resultErr = ctx.Err()
+			break
+		}
 
 		request_ = dara.NewRequest()
 		// spi = new Gateway();//Gateway implements SPI，这一步在产品 SDK 中实例化
@@ -1142,8 +1190,10 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 			_resultErr = _err
 			continue
 		}
-		useragent.ApplyUserAgentForAuthTypeWithSnapshot(mergedHeaders, client.UserAgent, client.DisableSdkUserAgentInsights,
-			dara.String("n"), params.AuthType, useragent.CredentialSnapshotType(uaCredential), useragent.CredentialModelPath(uaCredential))
+		endpointSource, productVersion := client.userAgentMetadata(request)
+		useragent.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(mergedHeaders, client.UserAgent, client.DisableSdkUserAgentInsights,
+			dara.String("n"), params.AuthType, useragent.CredentialSnapshotType(uaCredential), useragent.CredentialModelPath(uaCredential), endpointSource, productVersion)
+		sdkUserAgentSnapshot := cloneString(requestUserAgent(mergedHeaders))
 		requestContext := &spi.InterceptorContextRequest{
 			Headers:            mergedHeaders,
 			Query:              dara.Merge(globalQueries, extendsQueries, request.Query),
@@ -1167,7 +1217,7 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 		}
 		configurationContext := &spi.InterceptorContextConfiguration{
 			RegionId:     client.RegionId,
-			Endpoint:     requestEndpoint,
+			Endpoint:     cloneString(requestEndpoint),
 			EndpointRule: client.EndpointRule,
 			EndpointMap:  client.EndpointMap,
 			EndpointType: client.EndpointType,
@@ -1178,11 +1228,20 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 			Request:       requestContext,
 			Configuration: configurationContext,
 		}
-		attributeMap := client.attributeMapWithEndpointSuffix()
+		sharedAttributeMap := client.sharedAttributeMap()
+		originalAttributeMap, attributeMap := isolateAttributeMap(sharedAttributeMap)
+		client.prepareAttributeMaps(originalAttributeMap, attributeMap)
+		// Only UA provenance is request-scoped; all other SPI state is merged back.
+		restoreEndpointSource := func() {
+			mergeAttributeMap(sharedAttributeMap, originalAttributeMap, attributeMap)
+		}
+		// endpointSource is an explicit result of this configuration attempt.
+		delete(attributeMap.Key, "endpointSource")
 
 		// 1. spi.modifyConfiguration(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
 		_err = client.Spi.ModifyConfiguration(interceptorContext, attributeMap)
 		if _err != nil {
+			restoreEndpointSource()
 			retriesAttempted++
 			retryPolicyContext = &dara.RetryPolicyContext{
 				RetriesAttempted: retriesAttempted,
@@ -1193,10 +1252,51 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 			_resultErr = _err
 			continue
 		}
+
+		if !endpointAuthorityEqual(interceptorContext.Configuration.Endpoint, requestEndpoint) {
+			// Only an SPI source written for this attempt may describe its new address.
+			source := dara.StringValue(attributeMap.Key["endpointSource"])
+			if source == "p" || source == "l" || source == "s" || source == "u" {
+				endpointSource = dara.String(source)
+			} else if dara.StringValue(endpointSource) == "l" && dara.StringValue(client.Endpoint) == "" &&
+				(dara.StringValue(client.ProductId) != "" || dara.StringValue(client.EndpointRule) != "" || len(client.EndpointMap) > 0) {
+				// POP selected the endpoint from this request's local product/rule/map.
+				endpointSource = dara.String("l")
+			} else {
+				endpointSource = dara.String("u")
+			}
+		} else if request == nil || dara.StringValue(request.EndpointOverride) == "" {
+			source := dara.StringValue(attributeMap.Key["endpointSource"])
+			if source == "p" || source == "l" || source == "s" || source == "u" {
+				endpointSource = dara.String(source)
+			}
+		}
+		if interceptorContext.Request.Headers == nil {
+			interceptorContext.Request.Headers = map[string]*string{}
+		}
+		var configuredUserAgent *string
+		sdkUserAgentOwned := false
+		if requestUserAgent(interceptorContext.Request.Headers) == nil {
+			if interceptorContext.Request.UserAgent != nil && dara.StringValue(interceptorContext.Request.UserAgent) != dara.StringValue(sdkUserAgentSnapshot) {
+				configuredUserAgent = cloneString(interceptorContext.Request.UserAgent)
+			} else {
+				useragent.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(interceptorContext.Request.Headers, client.UserAgent, client.DisableSdkUserAgentInsights,
+					dara.String("n"), params.AuthType, useragent.CredentialSnapshotType(uaCredential), useragent.CredentialModelPath(uaCredential), endpointSource, productVersion)
+				interceptorContext.Request.UserAgent = requestUserAgent(interceptorContext.Request.Headers)
+				configuredUserAgent = cloneString(interceptorContext.Request.UserAgent)
+				sdkUserAgentOwned = dara.BoolValue(client.DisableSdkUserAgentInsights) != true
+			}
+		} else if dara.BoolValue(client.DisableSdkUserAgentInsights) != true && userAgentMatchesSnapshot(interceptorContext.Request.Headers, sdkUserAgentSnapshot) {
+			applyUserAgentEndpointSource(interceptorContext.Request, sdkUserAgentSnapshot, endpointSource)
+			configuredUserAgent = cloneString(requestUserAgent(interceptorContext.Request.Headers))
+			sdkUserAgentOwned = dara.BoolValue(client.DisableSdkUserAgentInsights) != true
+		}
+		configuredEndpoint := cloneString(interceptorContext.Configuration.Endpoint)
 
 		// 2. spi.modifyRequest(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
 		_err = client.Spi.ModifyRequest(interceptorContext, attributeMap)
 		if _err != nil {
+			restoreEndpointSource()
 			retriesAttempted++
 			retryPolicyContext = &dara.RetryPolicyContext{
 				RetriesAttempted: retriesAttempted,
@@ -1208,6 +1308,10 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 			continue
 		}
 
+		if finalHost := requestHost(interceptorContext.Request.Headers); sdkUserAgentOwned && finalHost != nil &&
+			!endpointAuthorityEqual(finalHost, configuredEndpoint) {
+			applyUserAgentEndpointSource(interceptorContext.Request, configuredUserAgent, dara.String("u"))
+		}
 		request_.Protocol = interceptorContext.Request.Protocol
 		request_.Method = interceptorContext.Request.Method
 		request_.Pathname = interceptorContext.Request.Pathname
@@ -1217,6 +1321,7 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 
 		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
+			restoreEndpointSource()
 			retriesAttempted++
 			retryPolicyContext = &dara.RetryPolicyContext{
 				RetriesAttempted: retriesAttempted,
@@ -1236,6 +1341,7 @@ func (client *Client) ExecuteWithCtx(ctx context.Context, params *openapiutil.Pa
 		interceptorContext.Response = responseContext
 		// 3. spi.modifyResponse(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
 		_err = client.Spi.ModifyResponse(interceptorContext, attributeMap)
+		restoreEndpointSource()
 		if _err != nil {
 			retriesAttempted++
 			retryPolicyContext = &dara.RetryPolicyContext{
@@ -1302,7 +1408,16 @@ func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil
 	for dara.ShouldRetry(_runtime.RetryOptions, retryPolicyContext) {
 		_resultErr = nil
 		_backoffDelayTime := dara.GetBackoffDelay(_runtime.RetryOptions, retryPolicyContext)
-		dara.Sleep(_backoffDelayTime)
+		_backoffTimer := time.NewTimer(time.Duration(_backoffDelayTime) * time.Millisecond)
+		select {
+		case <-_backoffTimer.C:
+		case <-ctx.Done():
+			_backoffTimer.Stop()
+		}
+		if ctx.Err() != nil {
+			_resultErr = ctx.Err()
+			break
+		}
 
 		request_ = dara.NewRequest()
 		request_.Protocol = dara.String(dara.ToString(dara.Default(dara.StringValue(client.Protocol), dara.StringValue(params.Protocol))))
@@ -1456,7 +1571,7 @@ func (client *Client) CallSSEApiWithCtx(ctx context.Context, params *openapiutil
 
 		}
 
-		useragent.ApplyUserAgentForAuthTypeWithSnapshot(request_.Headers, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), params.AuthType, useragent.CredentialSnapshotType(uaCredentialModel), useragent.CredentialModelPath(uaCredentialModel))
+		client.applyUserAgent(request, request_.Headers, dara.String("n"), params.AuthType, uaCredentialModel)
 		response_, _err = dara.DoRequestWithCtx(ctx, request_, _runtime)
 		if _err != nil {
 			retriesAttempted++

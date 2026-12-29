@@ -127,7 +127,8 @@ func requestInsightsPrefix(client *Client) string {
 		return ""
 	}
 	headers := map[string]*string{}
-	useragent.ApplyUserAgentForAuthTypeWithSnapshot(headers, nil, nil, dara.String("n"), dara.String("AK"), model.Type, useragent.CredentialModelPath(model))
+	endpointSource, productVersion := client.userAgentMetadata(nil)
+	useragent.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(headers, nil, nil, dara.String("n"), dara.String("AK"), model.Type, useragent.CredentialModelPath(model), endpointSource, productVersion)
 	return dara.StringValue(headers["user-agent"])
 }
 
@@ -373,8 +374,8 @@ func TestUserAgentDirectConfigAccessKeyDegradesToType(t *testing.T) {
 	}
 	got := recorded[0][0]
 	for _, want := range []string{
-		" acua/0.5.0 (",
-		";ac=n;cp=", "d=openapi-core@2.2.7;l=Go/",
+		" acua/1.0.0 (",
+		";ac=n;cp=", "d=openapi-core@u;", "l=Go/",
 		";sg=2) acuc/0.1 (example)",
 	} {
 		if !strings.Contains(got, want) {
@@ -520,8 +521,50 @@ func TestUserAgentExecuteReportsSyncEntry(t *testing.T) {
 		t.Fatalf("Execute must not report ac=y on Go: %q", got)
 	}
 	if !strings.Contains(got, ";cp=n;") || !strings.Contains(got, "acuc/0.1 (caller acua/0.5.0 %28cp=c,a%29)") ||
-		strings.Count(got, " acua/0.5.0 (") != 1 {
+		strings.Count(got, " acua/1.0.0 (") != 1 {
 		t.Fatalf("SPI must isolate the caller header: %q", got)
+	}
+}
+
+type uaEndpointChangeSPI struct {
+	uaCaptureSPI
+	locationSource bool
+}
+
+func (m *uaEndpointChangeSPI) ModifyConfiguration(ctx *spi.InterceptorContext, attributes *spi.AttributeMap) error {
+	ctx.Configuration.Endpoint = dara.String("changed.endpoint")
+	if m.locationSource {
+		attributes.Key["endpointSource"] = dara.String("s")
+	}
+	return nil
+}
+
+func TestUserAgentExecuteUsesFinalUnknownOrLocationSource(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		locationSource bool
+		expected       string
+	}{
+		{name: "unknown final source", expected: "ep=u"},
+		{name: "location final source", locationSource: true, expected: "ep=s"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := CreateConfig()
+			config.Protocol = dara.String("HTTP")
+			config.Endpoint = dara.String("127.0.0.1:1")
+			client, err := NewClient(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			captured := &uaEndpointChangeSPI{locationSource: tc.locationSource}
+			client.Spi = captured
+
+			_, _ = client.Execute(coverageParams("RPC", "json", "json", "/test", "Anonymous"), &OpenApiRequest{}, CreateRuntimeOptions())
+			_, _ = client.ExecuteWithCtx(context.Background(), coverageParams("RPC", "json", "json", "/test", "Anonymous"), &OpenApiRequest{}, CreateRuntimeOptions())
+			if !strings.Contains(captured.userAgent, tc.expected) {
+				t.Fatalf("final endpoint source must be %q: %q", tc.expected, captured.userAgent)
+			}
+		})
 	}
 }
 
@@ -594,7 +637,8 @@ func TestUserAgentDoRequestWithCtxWebSocketAppliesSDKUserAgent(t *testing.T) {
 		}
 	}
 	expectedHeaders := map[string]*string{}
-	useragent.ApplyUserAgentForAuthTypeWithSnapshot(expectedHeaders, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), params.AuthType, useragent.CredentialSnapshotType(nil), useragent.CredentialModelPath(nil))
+	endpointSource, productVersion := client.userAgentMetadata(nil)
+	useragent.ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(expectedHeaders, client.UserAgent, client.DisableSdkUserAgentInsights, dara.String("n"), params.AuthType, useragent.CredentialSnapshotType(nil), useragent.CredentialModelPath(nil), endpointSource, productVersion)
 	assertSingleUserAgent(t, gotValues, dara.StringValue(expectedHeaders["user-agent"]))
 	if !strings.Contains(gotValues[0], " acuc/0.1 (ctx-ws-config/1)") {
 		t.Fatalf("ctx websocket User-Agent lost the caller segment: %q", gotValues[0])

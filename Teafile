@@ -1,7 +1,7 @@
 {
   "scope": "alibabacloud",
   "name": "OpenApiV2",
-  "version": "0.1.32",
+  "version": "0.1.33",
   "main": "./main.tea",
   "maintainers": [
     {
@@ -18,15 +18,15 @@
     "Credential": "alibabacloud:Credential:*"
   },
   "releases": {
-    "ts": "@alicloud/openapi-core:^1.0.11",
-    "go": "github.com/alibabacloud-go/darabonba-openapi/v2/client:v2.2.7",
-    "csharp": "AlibabaCloud.OpenApiClient:0.2.4",
+    "ts": "@alicloud/openapi-core:^1.0.12",
+    "go": "github.com/alibabacloud-go/darabonba-openapi/v2/client:v2.2.8",
+    "csharp": "AlibabaCloud.OpenApiClient:0.2.5",
     "java": "com.aliyun:tea-openapi:0.3.6",
-    "php": "alibabacloud/openapi-core:^1.0.13",
-    "python": "alibabacloud_tea_openapi:0.4.9",
+    "php": "alibabacloud/openapi-core:^1.0.14",
+    "python": "alibabacloud_tea_openapi:0.4.10",
     "python2": "alibabacloud_tea_openapi_py2:0.1.8",
-    "cpp": "alibabacloud_open_api_v2:1.0.1",
-    "swift": "alibabacloud-sdk-swift/darabonba-openapi:1.1.3"
+    "cpp": "alibabacloud_open_api_v2:1.0.2",
+    "swift": "alibabacloud-sdk-swift/darabonba-openapi:1.2.0"
   },
   "csharp": {
     "namespace": "AlibabaCloud.OpenApiClient",
@@ -117,7 +117,10 @@
   },
   "releaselog": {
     "changelog": [
-      "Normalize outbound User-Agent fields across synchronous and asynchronous request entry points, reuse a single credential snapshot per request, and preserve caller-provided User-Agent content when SDK user-agent enrichment is disabled."
+      "Resolve the Core package version from release metadata for User-Agent reporting. Generated clients that register their release after endpoint resolution also report their product package version and endpoint source; previously generated clients retain their existing User-Agent format.",
+      "Allow Go context cancellation and deadlines to interrupt retry backoff in WithCtx requests.",
+      "Await Python asynchronous retry backoff so throttling retries do not block the event loop and respond promptly to cancellation.",
+      "Exclude readable streams, including nested streams, from TypeScript Utils.convert while preserving model conversion and accessor semantics, and pin sax to 1.4.3 for supported Node.js versions."
     ],
     "compatible": true
   }

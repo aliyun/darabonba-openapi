@@ -45,7 +45,7 @@ namespace OpenApiClientUnitTests.PrivateLink
 
         private sealed class Record
         {
-            public string Method, Host, Path, Body;
+            public string Method, Host, Path, Body, UserAgent;
         }
 
         // 仅监听回环地址，记录实际 multipart 请求；不使用真实凭据。
@@ -83,7 +83,7 @@ namespace OpenApiClientUnitTests.PrivateLink
                         Records.Add(new Record
                         {
                             Method = context.Request.HttpMethod, Host = context.Request.Headers["Host"],
-                            Path = context.Request.Url.AbsolutePath,
+                            Path = context.Request.Url.AbsolutePath, UserAgent = context.Request.Headers["User-Agent"],
                             Body = Encoding.GetEncoding(28591).GetString(body.ToArray()),
                         });
                     }
@@ -134,6 +134,11 @@ namespace OpenApiClientUnitTests.PrivateLink
                     Assert.Equal("POST", record.Method);
                     Assert.Equal(gateway.Host, record.Host);
                     Assert.Equal(prefix.TrimEnd('/') + "/test-bucket/", record.Path);
+                    Assert.Contains("acua/1.0.0", record.UserAgent);
+                    Assert.Contains(";ac=" + (asyncMode ? "y" : "n") + ";", record.UserAgent);
+                    Assert.Contains(";ep=p;", record.UserAgent);
+                    Assert.DoesNotContain("pv=", record.UserAgent);
+                    Assert.DoesNotContain("f=", record.UserAgent);
                     foreach (var name in new[] { "OSSAccessKeyId", "policy", "Signature", "key", "success_action_status", "file" })
                         Assert.Contains("name=\"" + name + "\"", record.Body);
                     Assert.Contains("test-policy", record.Body);

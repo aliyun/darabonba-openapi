@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 
 from typing import Dict, Generator, AsyncGenerator, Any
 
@@ -38,6 +39,135 @@ from darabonba.websocket import (
     new_websocket_client_and_connect,
 )
 from alibabacloud_tea_openapi import websocket_utils
+
+def _user_agent_metadata(client, request):
+    endpoint_source = 'u'
+    product_version = None
+    attribute_map = getattr(client, '_attribute_map', None)
+    keys = attribute_map.key if attribute_map is not None else None
+    if request is not None and request.endpoint_override:
+        endpoint_source = 'p'
+    elif keys:
+        source = keys.get('endpointSource')
+        if source in ('p', 'l', 's', 'u'):
+            endpoint_source = source
+    if endpoint_source == 'u' and not client._endpoint and (
+            client._product_id or client._endpoint_rule or client._endpoint_map):
+        # POP resolves productId/endpointRule/endpointMap locally.
+        endpoint_source = 'l'
+    if keys and keys.get('productVersion'):
+        product_version = keys.get('productVersion')
+    return endpoint_source, product_version
+
+
+def _copy_attribute_map(source):
+    return spi_models.AttributeMap(
+        key=dict(source.key or {}),
+        attributes=dict(source.attributes) if source.attributes is not None else None
+    )
+
+
+def _merge_attribute_map(source, before, request):
+    source.key = source.key or {}
+    before_key = before.key or {}
+    request_key = request.key or {}
+    for key in before_key:
+        if key != 'endpointSource' and key not in request_key:
+            source.key.pop(key, None)
+    for key, value in request_key.items():
+        if key != 'endpointSource' and (key not in before_key or value != before_key[key]):
+            source.key[key] = value
+    if source.attributes is not None or request.attributes is not None:
+        source.attributes = source.attributes or {}
+        before_attributes = before.attributes or {}
+        request_attributes = request.attributes or {}
+        for key in before_attributes:
+            if key not in request_attributes:
+                source.attributes.pop(key, None)
+        for key, value in request_attributes.items():
+            if key not in before_attributes or value != before_attributes[key]:
+                source.attributes[key] = value
+
+
+def _attribute_map_for_request(client):
+    # Only endpointSource is request-scoped; every other SPI value retains
+    # the original map and its cross-request lifetime.
+    return client._attribute_map if client._attribute_map is not None else spi_models.AttributeMap()
+
+
+def _request_header(headers, name):
+    if headers is None:
+        return None
+    for key, value in headers.items():
+        if isinstance(key, str) and key.lower() == name:
+            return value
+    return None
+
+
+def _user_agent_matches_snapshot(headers, expected):
+    if headers is None or expected is None:
+        return False
+    matched = False
+    for key, value in headers.items():
+        if isinstance(key, str) and key.lower() == 'user-agent':
+            matched = True
+            if value != expected:
+                return False
+    return matched
+
+
+def _canonical_endpoint_authority(authority):
+    value = (authority or '').strip().lower()
+    host, port = value, ''
+    if value.startswith('['):
+        closing = value.find(']')
+        if closing >= 0:
+            host, port = value[:closing + 1], value[closing + 1:]
+    else:
+        colon = value.rfind(':')
+        if colon >= 0 and value.find(':') == colon:
+            host, port = value[:colon], value[colon:]
+    return host.rstrip('.') + port
+
+
+def _endpoint_authority_equal(left, right):
+    return _canonical_endpoint_authority(left) == _canonical_endpoint_authority(right)
+
+
+def _apply_user_agent_endpoint_source(request, expected, endpoint_source):
+    if request is None or request.headers is None:
+        return
+    if not _user_agent_matches_snapshot(request.headers, expected):
+        return
+    _UserAgent.apply_user_agent_endpoint_source(request.headers, endpoint_source)
+    if request.user_agent == expected:
+        request.user_agent = _request_header(request.headers, 'user-agent')
+
+
+def _user_agent_metadata_after_spi(client, request, attribute_map, request_endpoint, final_endpoint, initial_metadata=None):
+    endpoint_source, product_version = initial_metadata or _user_agent_metadata(client, request)
+    keys = attribute_map.key or {}
+    source = keys.get('endpointSource')
+    if not _endpoint_authority_equal(final_endpoint, request_endpoint):
+        locally_resolved = endpoint_source == 'l' and not client._endpoint and (
+            client._product_id or client._endpoint_rule or client._endpoint_map)
+        endpoint_source = source if source in ('p', 'l', 's', 'u') else ('l' if locally_resolved else 'u')
+    elif not (request is not None and request.endpoint_override) and 'endpointSource' in keys:
+        endpoint_source = source if source in ('p', 'l', 's', 'u') else 'u'
+    return endpoint_source, product_version
+
+
+def _apply_user_agent_for_request(client, headers, request, async_call, auth_type, credential,
+                                  endpoint_source = None, product_version = None):
+    if async_call == 'a':
+        async_call = 'y' if sys._getframe(1).f_code.co_name.endswith('_async') else 'n'
+    if endpoint_source is None:
+        endpoint_source, product_version = _user_agent_metadata(client, request)
+    _UserAgent.apply_user_agent_for_auth_type_with_snapshot(
+        headers, client._user_agent, client._disable_sdk_user_agent_insights, async_call, auth_type,
+        _UserAgent.credential_snapshot_type(credential), _UserAgent.credential_model_path(credential),
+        endpoint_source, product_version)
+
 
 """
  * @remarks
@@ -91,6 +221,10 @@ class Client:
                 code = 'ParameterMissing',
                 message = '\'config\' can not be unset'
             )
+        self._attribute_map = spi_models.AttributeMap(key={})
+        if self.__class__ is Client:
+            self._attribute_map.key['productVersion'] = 'n'
+            self._attribute_map.key['endpointSource'] = 'p' if config.endpoint else 'u'
         if (not DaraCore.is_null(config.access_key_id) and config.access_key_id != '') and (not DaraCore.is_null(config.access_key_secret) and config.access_key_secret != ''):
             if not DaraCore.is_null(config.security_token) and config.security_token != '':
                 config.type = 'sts'
@@ -147,7 +281,8 @@ class Client:
         self._disable_http_2 = config.disable_http_2
         self._retry_options = config.retry_options
         self._tls_min_version = config.tls_min_version
-        self._ipv4_only = config.ipv4_only
+        # Python generator 2.0.14 emits ipv_4only for the ipv4Only DSL field.
+        self._ipv4_only = getattr(config, 'ipv4_only', getattr(config, 'ipv_4only', None))
 
     """
      * @remarks
@@ -290,7 +425,7 @@ class Client:
                         signed_param = DaraCore.merge({}, _request.query, Utils.query(t))
                         _request.query["Signature"] = Utils.get_rpcsignature(signed_param, _request.method, access_key_secret)
 
-                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
+                _apply_user_agent_for_request(self, _request.headers, request, 'a', auth_type, ua_credential_model)
                 _last_request = _request
                 _response = DaraCore.do_action(_request, _runtime)
                 _last_response = _response
@@ -424,7 +559,7 @@ class Client:
             if _retries_attempted > 0:
                 _backoff_time = DaraCore.get_backoff_time(_runtime.get('retryOptions'), _context)
                 if _backoff_time > 0:
-                    DaraCore.sleep(_backoff_time)
+                    await DaraCore.sleep_async(_backoff_time)
             _retry_attempts = _retries_attempted
             _retries_attempted = _retries_attempted + 1
             try:
@@ -512,7 +647,7 @@ class Client:
                         signed_param = DaraCore.merge({}, _request.query, Utils.query(t))
                         _request.query["Signature"] = Utils.get_rpcsignature(signed_param, _request.method, access_key_secret)
 
-                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
+                _apply_user_agent_for_request(self, _request.headers, request, 'a', auth_type, ua_credential_model)
                 _last_request = _request
                 _response = await DaraCore.async_do_action(_request, _runtime)
                 _last_response = _response
@@ -733,7 +868,7 @@ class Client:
                         string_to_sign = Utils.get_string_to_sign(_request)
                         _request.headers["authorization"] = f'acs {access_key_id}:{Utils.get_roasignature(string_to_sign, access_key_secret)}'
 
-                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
+                _apply_user_agent_for_request(self, _request.headers, request, 'a', auth_type, ua_credential_model)
                 _last_request = _request
                 _response = DaraCore.do_action(_request, _runtime)
                 _last_response = _response
@@ -873,7 +1008,7 @@ class Client:
             if _retries_attempted > 0:
                 _backoff_time = DaraCore.get_backoff_time(_runtime.get('retryOptions'), _context)
                 if _backoff_time > 0:
-                    DaraCore.sleep(_backoff_time)
+                    await DaraCore.sleep_async(_backoff_time)
             _retry_attempts = _retries_attempted
             _retries_attempted = _retries_attempted + 1
             try:
@@ -944,7 +1079,7 @@ class Client:
                         string_to_sign = Utils.get_string_to_sign(_request)
                         _request.headers["authorization"] = f'acs {access_key_id}:{Utils.get_roasignature(string_to_sign, access_key_secret)}'
 
-                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
+                _apply_user_agent_for_request(self, _request.headers, request, 'a', auth_type, ua_credential_model)
                 _last_request = _request
                 _response = await DaraCore.async_do_action(_request, _runtime)
                 _last_response = _response
@@ -1171,7 +1306,7 @@ class Client:
                         string_to_sign = Utils.get_string_to_sign(_request)
                         _request.headers["authorization"] = f'acs {access_key_id}:{Utils.get_roasignature(string_to_sign, access_key_secret)}'
 
-                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
+                _apply_user_agent_for_request(self, _request.headers, request, 'a', auth_type, ua_credential_model)
                 _last_request = _request
                 _response = DaraCore.do_action(_request, _runtime)
                 _last_response = _response
@@ -1310,7 +1445,7 @@ class Client:
             if _retries_attempted > 0:
                 _backoff_time = DaraCore.get_backoff_time(_runtime.get('retryOptions'), _context)
                 if _backoff_time > 0:
-                    DaraCore.sleep(_backoff_time)
+                    await DaraCore.sleep_async(_backoff_time)
             _retry_attempts = _retries_attempted
             _retries_attempted = _retries_attempted + 1
             try:
@@ -1382,7 +1517,7 @@ class Client:
                         string_to_sign = Utils.get_string_to_sign(_request)
                         _request.headers["authorization"] = f'acs {access_key_id}:{Utils.get_roasignature(string_to_sign, access_key_secret)}'
 
-                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
+                _apply_user_agent_for_request(self, _request.headers, request, 'a', auth_type, ua_credential_model)
                 _last_request = _request
                 _response = await DaraCore.async_do_action(_request, _runtime)
                 _last_response = _response
@@ -1673,7 +1808,7 @@ class Client:
                     if params.style == 'RPC':
                         _request.query["Format"] = 'json'
 
-                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', params.auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
+                _apply_user_agent_for_request(self, _request.headers, request, 'a', params.auth_type, ua_credential_model)
                 _last_request = _request
                 if is_websocket:
                     stream_handler = websocket_utils.StreamHandler(
@@ -1824,7 +1959,7 @@ class Client:
             if _retries_attempted > 0:
                 _backoff_time = DaraCore.get_backoff_time(_runtime.get('retryOptions'), _context)
                 if _backoff_time > 0:
-                    DaraCore.sleep(_backoff_time)
+                    await DaraCore.sleep_async(_backoff_time)
             _retry_attempts = _retries_attempted
             _retries_attempted = _retries_attempted + 1
             try:
@@ -1926,7 +2061,7 @@ class Client:
                     if params.style == 'RPC':
                         _request.query["Format"] = 'json'
 
-                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', params.auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
+                _apply_user_agent_for_request(self, _request.headers, request, 'a', params.auth_type, ua_credential_model)
                 _last_request = _request
                 _response = await DaraCore.async_do_action(_request, _runtime)
                 _last_response = _response
@@ -2104,9 +2239,11 @@ class Client:
                         extends_queries = extends_parameters.queries
                 ua_credential = _UserAgent.credential_snapshot(self._credential, params.auth_type)
                 merged_headers = DaraCore.merge({}, global_headers, extends_headers, request.headers, headers)
-                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(
-                    merged_headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', params.auth_type,
-                    _UserAgent.credential_snapshot_type(ua_credential), _UserAgent.credential_model_path(ua_credential))
+                initial_metadata = _user_agent_metadata(self, request)
+                _apply_user_agent_for_request(self,
+                    merged_headers, request, 'a', params.auth_type, ua_credential,
+                    initial_metadata[0], initial_metadata[1])
+                sdk_user_agent_snapshot = merged_headers.get('user-agent')
                 request_context = spi_models.InterceptorContextRequest(
                     headers = merged_headers,
                     query = DaraCore.merge({}, global_queries, extends_queries, request.query),
@@ -2126,11 +2263,12 @@ class Client:
                     credential = ua_credential,
                     signature_version = self._signature_version,
                     signature_algorithm = self._signature_algorithm,
-                    user_agent = merged_headers['user-agent']
+                    user_agent = merged_headers.get('user-agent')
                 )
+                request_endpoint = self._endpoint_for_request(request)
                 configuration_context = spi_models.InterceptorContextConfiguration(
                     region_id = self._region_id,
-                    endpoint = self._endpoint_for_request(request),
+                    endpoint = request_endpoint,
                     endpoint_rule = self._endpoint_rule,
                     endpoint_map = self._endpoint_map,
                     endpoint_type = self._endpoint_type,
@@ -2141,11 +2279,70 @@ class Client:
                     request = request_context,
                     configuration = configuration_context
                 )
-                attribute_map = self._attribute_map_with_endpoint_suffix()
+                shared_attribute_map = _attribute_map_for_request(self)
+                original_attribute_map = _copy_attribute_map(shared_attribute_map)
+                attribute_map = _copy_attribute_map(shared_attribute_map)
+                if self._endpoint_suffix and not (attribute_map.key.get('endpointSuffix') or '').strip():
+                    original_attribute_map.key['endpointSuffix'] = self._endpoint_suffix
+                    attribute_map.key['endpointSuffix'] = self._endpoint_suffix
+                attribute_map.key.pop('endpointSource', None)
+
+                def restore_endpoint_source():
+                    nonlocal original_attribute_map
+                    _merge_attribute_map(shared_attribute_map, original_attribute_map, attribute_map)
+                    # A later completion must diff only changes made after this merge.
+                    original_attribute_map = _copy_attribute_map(attribute_map)
+
                 # 1. spi.modifyConfiguration(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-                self._spi.modify_configuration(interceptor_context, attribute_map)
+                try:
+                    self._spi.modify_configuration(interceptor_context, attribute_map)
+                    if attribute_map.key is None:
+                        attribute_map.key = {}
+                except Exception:
+                    restore_endpoint_source()
+                    raise
+                endpoint_source, product_version = _user_agent_metadata_after_spi(self,
+                    request, attribute_map, request_endpoint, interceptor_context.configuration.endpoint, initial_metadata)
+                if interceptor_context.request.headers is None:
+                    interceptor_context.request.headers = {}
+                configured_user_agent = None
+                sdk_user_agent_owned = False
+                if _request_header(interceptor_context.request.headers, 'user-agent') is None:
+                    if interceptor_context.request.user_agent is not None and \
+                            interceptor_context.request.user_agent != sdk_user_agent_snapshot:
+                        configured_user_agent = interceptor_context.request.user_agent
+                    else:
+                        _apply_user_agent_for_request(self,
+                            interceptor_context.request.headers, request, 'a', params.auth_type, ua_credential,
+                            endpoint_source, product_version)
+                        interceptor_context.request.user_agent = _request_header(
+                            interceptor_context.request.headers, 'user-agent')
+                        configured_user_agent = interceptor_context.request.user_agent
+                        sdk_user_agent_owned = not self._disable_sdk_user_agent_insights
+                elif not self._disable_sdk_user_agent_insights and _user_agent_matches_snapshot(
+                        interceptor_context.request.headers, sdk_user_agent_snapshot):
+                    _apply_user_agent_endpoint_source(
+                        interceptor_context.request, sdk_user_agent_snapshot, endpoint_source)
+                    configured_user_agent = _request_header(
+                        interceptor_context.request.headers, 'user-agent')
+                    sdk_user_agent_owned = not self._disable_sdk_user_agent_insights
+                configured_endpoint = interceptor_context.configuration.endpoint
                 # 2. spi.modifyRequest(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-                self._spi.modify_request(interceptor_context, attribute_map)
+                try:
+                    self._spi.modify_request(interceptor_context, attribute_map)
+                    if attribute_map.key is None:
+                        attribute_map.key = {}
+                except Exception:
+                    restore_endpoint_source()
+                    raise
+                final_host = (interceptor_context.request.headers or {}).get('host')
+                if sdk_user_agent_owned and final_host is not None and not _endpoint_authority_equal(
+                        final_host, configured_endpoint):
+                    _apply_user_agent_endpoint_source(
+                        interceptor_context.request, configured_user_agent, 'u')
+                had_response_source = 'endpointSource' in attribute_map.key
+                response_source = attribute_map.key.get('endpointSource')
+                restore_endpoint_source()
                 _request.protocol = interceptor_context.request.protocol
                 _request.method = interceptor_context.request.method
                 _request.pathname = interceptor_context.request.pathname
@@ -2162,7 +2359,14 @@ class Client:
                 )
                 interceptor_context.response = response_context
                 # 3. spi.modifyResponse(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-                self._spi.modify_response(interceptor_context, attribute_map)
+                if had_response_source:
+                    attribute_map.key['endpointSource'] = response_source
+                else:
+                    attribute_map.key.pop('endpointSource', None)
+                try:
+                    self._spi.modify_response(interceptor_context, attribute_map)
+                finally:
+                    restore_endpoint_source()
                 resp = {
                     'headers': interceptor_context.response.headers,
                     'statusCode': interceptor_context.response.status_code,
@@ -2214,7 +2418,7 @@ class Client:
             if _retries_attempted > 0:
                 _backoff_time = DaraCore.get_backoff_time(_runtime.get('retryOptions'), _context)
                 if _backoff_time > 0:
-                    DaraCore.sleep(_backoff_time)
+                    await DaraCore.sleep_async(_backoff_time)
             _retry_attempts = _retries_attempted
             _retries_attempted = _retries_attempted + 1
             try:
@@ -2239,9 +2443,11 @@ class Client:
                         extends_queries = extends_parameters.queries
                 ua_credential = await _UserAgent.credential_snapshot_async(self._credential, params.auth_type)
                 merged_headers = DaraCore.merge({}, global_headers, extends_headers, request.headers, headers)
-                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(
-                    merged_headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', params.auth_type,
-                    _UserAgent.credential_snapshot_type(ua_credential), _UserAgent.credential_model_path(ua_credential))
+                initial_metadata = _user_agent_metadata(self, request)
+                _apply_user_agent_for_request(self,
+                    merged_headers, request, 'a', params.auth_type, ua_credential,
+                    initial_metadata[0], initial_metadata[1])
+                sdk_user_agent_snapshot = merged_headers.get('user-agent')
                 request_context = spi_models.InterceptorContextRequest(
                     headers = merged_headers,
                     query = DaraCore.merge({}, global_queries, extends_queries, request.query),
@@ -2261,11 +2467,12 @@ class Client:
                     credential = ua_credential,
                     signature_version = self._signature_version,
                     signature_algorithm = self._signature_algorithm,
-                    user_agent = merged_headers['user-agent']
+                    user_agent = merged_headers.get('user-agent')
                 )
+                request_endpoint = self._endpoint_for_request(request)
                 configuration_context = spi_models.InterceptorContextConfiguration(
                     region_id = self._region_id,
-                    endpoint = self._endpoint_for_request(request),
+                    endpoint = request_endpoint,
                     endpoint_rule = self._endpoint_rule,
                     endpoint_map = self._endpoint_map,
                     endpoint_type = self._endpoint_type,
@@ -2276,11 +2483,70 @@ class Client:
                     request = request_context,
                     configuration = configuration_context
                 )
-                attribute_map = self._attribute_map_with_endpoint_suffix()
+                shared_attribute_map = _attribute_map_for_request(self)
+                original_attribute_map = _copy_attribute_map(shared_attribute_map)
+                attribute_map = _copy_attribute_map(shared_attribute_map)
+                if self._endpoint_suffix and not (attribute_map.key.get('endpointSuffix') or '').strip():
+                    original_attribute_map.key['endpointSuffix'] = self._endpoint_suffix
+                    attribute_map.key['endpointSuffix'] = self._endpoint_suffix
+                attribute_map.key.pop('endpointSource', None)
+
+                def restore_endpoint_source():
+                    nonlocal original_attribute_map
+                    _merge_attribute_map(shared_attribute_map, original_attribute_map, attribute_map)
+                    # A later completion must diff only changes made after this merge.
+                    original_attribute_map = _copy_attribute_map(attribute_map)
+
                 # 1. spi.modifyConfiguration(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-                await self._spi.modify_configuration_async(interceptor_context, attribute_map)
+                try:
+                    await self._spi.modify_configuration_async(interceptor_context, attribute_map)
+                    if attribute_map.key is None:
+                        attribute_map.key = {}
+                except Exception:
+                    restore_endpoint_source()
+                    raise
+                endpoint_source, product_version = _user_agent_metadata_after_spi(self,
+                    request, attribute_map, request_endpoint, interceptor_context.configuration.endpoint, initial_metadata)
+                if interceptor_context.request.headers is None:
+                    interceptor_context.request.headers = {}
+                configured_user_agent = None
+                sdk_user_agent_owned = False
+                if _request_header(interceptor_context.request.headers, 'user-agent') is None:
+                    if interceptor_context.request.user_agent is not None and \
+                            interceptor_context.request.user_agent != sdk_user_agent_snapshot:
+                        configured_user_agent = interceptor_context.request.user_agent
+                    else:
+                        _apply_user_agent_for_request(self,
+                            interceptor_context.request.headers, request, 'a', params.auth_type, ua_credential,
+                            endpoint_source, product_version)
+                        interceptor_context.request.user_agent = _request_header(
+                            interceptor_context.request.headers, 'user-agent')
+                        configured_user_agent = interceptor_context.request.user_agent
+                        sdk_user_agent_owned = not self._disable_sdk_user_agent_insights
+                elif not self._disable_sdk_user_agent_insights and _user_agent_matches_snapshot(
+                        interceptor_context.request.headers, sdk_user_agent_snapshot):
+                    _apply_user_agent_endpoint_source(
+                        interceptor_context.request, sdk_user_agent_snapshot, endpoint_source)
+                    configured_user_agent = _request_header(
+                        interceptor_context.request.headers, 'user-agent')
+                    sdk_user_agent_owned = not self._disable_sdk_user_agent_insights
+                configured_endpoint = interceptor_context.configuration.endpoint
                 # 2. spi.modifyRequest(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-                await self._spi.modify_request_async(interceptor_context, attribute_map)
+                try:
+                    await self._spi.modify_request_async(interceptor_context, attribute_map)
+                    if attribute_map.key is None:
+                        attribute_map.key = {}
+                except Exception:
+                    restore_endpoint_source()
+                    raise
+                final_host = (interceptor_context.request.headers or {}).get('host')
+                if sdk_user_agent_owned and final_host is not None and not _endpoint_authority_equal(
+                        final_host, configured_endpoint):
+                    _apply_user_agent_endpoint_source(
+                        interceptor_context.request, configured_user_agent, 'u')
+                had_response_source = 'endpointSource' in attribute_map.key
+                response_source = attribute_map.key.get('endpointSource')
+                restore_endpoint_source()
                 _request.protocol = interceptor_context.request.protocol
                 _request.method = interceptor_context.request.method
                 _request.pathname = interceptor_context.request.pathname
@@ -2297,7 +2563,14 @@ class Client:
                 )
                 interceptor_context.response = response_context
                 # 3. spi.modifyResponse(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
-                await self._spi.modify_response_async(interceptor_context, attribute_map)
+                if had_response_source:
+                    attribute_map.key['endpointSource'] = response_source
+                else:
+                    attribute_map.key.pop('endpointSource', None)
+                try:
+                    await self._spi.modify_response_async(interceptor_context, attribute_map)
+                finally:
+                    restore_endpoint_source()
                 resp = {
                     'headers': interceptor_context.response.headers,
                     'statusCode': interceptor_context.response.status_code,
@@ -2437,7 +2710,7 @@ class Client:
                             _request.headers["x-acs-security-token"] = security_token
                         _request.headers["Authorization"] = Utils.get_authorization(_request, signature_algorithm, hashed_request_payload.hex(), access_key_id, access_key_secret)
 
-                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', params.auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
+                _apply_user_agent_for_request(self, _request.headers, request, 'a', params.auth_type, ua_credential_model)
                 _last_request = _request
                 _response = DaraCore.do_sse_action(_request, _runtime)
                 _last_response = _response
@@ -2512,7 +2785,7 @@ class Client:
             if _retries_attempted > 0:
                 _backoff_time = DaraCore.get_backoff_time(_runtime.get('retryOptions'), _context)
                 if _backoff_time > 0:
-                    DaraCore.sleep(_backoff_time)
+                    await DaraCore.sleep_async(_backoff_time)
             _retry_attempts = _retries_attempted
             _retries_attempted = _retries_attempted + 1
             try:
@@ -2601,7 +2874,7 @@ class Client:
                             _request.headers["x-acs-security-token"] = security_token
                         _request.headers["Authorization"] = Utils.get_authorization(_request, signature_algorithm, hashed_request_payload.hex(), access_key_id, access_key_secret)
 
-                _UserAgent.apply_user_agent_for_auth_type_with_snapshot(_request.headers, self._user_agent, self._disable_sdk_user_agent_insights, 'a', params.auth_type, _UserAgent.credential_snapshot_type(ua_credential_model), _UserAgent.credential_model_path(ua_credential_model))
+                _apply_user_agent_for_request(self, _request.headers, request, 'a', params.auth_type, ua_credential_model)
                 _last_request = _request
                 _response = await DaraCore.async_do_sse_action(_request, _runtime)
                 _last_response = _response
@@ -2710,17 +2983,25 @@ class Client:
                     pathname = f'{pathname}/{bucket_name}/'
 
                 boundary = DaraForm.get_boundary()
+                endpoint_source = 'p'
+                product_version = _user_agent_metadata(self, None)[1]
+                client_user_agent_value = _UserAgent.get_user_agent_value(
+                    self._user_agent, self._disable_sdk_user_agent_insights,
+                    endpoint_source = endpoint_source, product_version = product_version)
                 _request.protocol = url.protocol()
                 _request.method = 'POST'
                 _request.pathname = pathname
                 _request.headers = {
                     'host': url_host,
                     'date': Utils.get_date_utcstring(),
-                    'user-agent': _UserAgent.get_user_agent_value(self._user_agent, self._disable_sdk_user_agent_insights),
+                    'user-agent': client_user_agent_value,
                     'content-type': f'multipart/form-data; boundary={boundary}'
                 }
                 _request.body = DaraForm.to_file_form(form, boundary)
-                _UserAgent.apply_user_agent(_request.headers, _UserAgent.get_user_agent_value(self._user_agent, self._disable_sdk_user_agent_insights), self._user_agent, self._disable_sdk_user_agent_insights, 'n', self._credential)
+                _UserAgent.apply_user_agent(
+                    _request.headers, client_user_agent_value, self._user_agent,
+                    self._disable_sdk_user_agent_insights, 'n', self._credential,
+                    endpoint_source = endpoint_source, product_version = product_version)
                 _last_request = _request
                 _response = DaraCore.do_action(_request, _runtime)
                 _last_response = _response
@@ -2817,17 +3098,25 @@ class Client:
                     pathname = f'{pathname}/{bucket_name}/'
 
                 boundary = DaraForm.get_boundary()
+                endpoint_source = 'p'
+                product_version = _user_agent_metadata(self, None)[1]
+                client_user_agent_value = _UserAgent.get_user_agent_value(
+                    self._user_agent, self._disable_sdk_user_agent_insights,
+                    endpoint_source = endpoint_source, product_version = product_version)
                 _request.protocol = url.protocol()
                 _request.method = 'POST'
                 _request.pathname = pathname
                 _request.headers = {
                     'host': url_host,
                     'date': Utils.get_date_utcstring(),
-                    'user-agent': _UserAgent.get_user_agent_value(self._user_agent, self._disable_sdk_user_agent_insights),
+                    'user-agent': client_user_agent_value,
                     'content-type': f'multipart/form-data; boundary={boundary}'
                 }
                 _request.body = DaraForm.to_file_form(form, boundary)
-                _UserAgent.apply_user_agent(_request.headers, _UserAgent.get_user_agent_value(self._user_agent, self._disable_sdk_user_agent_insights), self._user_agent, self._disable_sdk_user_agent_insights, 'y', self._credential)
+                _UserAgent.apply_user_agent(
+                    _request.headers, client_user_agent_value, self._user_agent,
+                    self._disable_sdk_user_agent_insights, 'y', self._credential,
+                    endpoint_source = endpoint_source, product_version = product_version)
                 _last_request = _request
                 _response = await DaraCore.async_do_action(_request, _runtime)
                 _last_response = _response

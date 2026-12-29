@@ -19,7 +19,11 @@ namespace OpenApiClientUnitTests
     public class ClientTest
     {
         private static readonly string Block =
-            " " + UseragentClient.UserAgentAcuaPrefix + " (" + UseragentClient.FormatUserAgentFields(UseragentClient.OfficialUserAgentFields("n", "sts", "static_sts", "p,t")) + ")";
+            " " + UseragentClient.UserAgentAcuaPhase2Prefix + " (" + UseragentClient.FormatUserAgentFields(
+                new Dictionary<string, string>(UseragentClient.OfficialUserAgentFields("n", "sts", "static_sts", "p,t"))
+                {
+                    { "ep", "u" }
+                }) + ")";
         private const string RequestId = "A45EE076-334D-5012-9746-A8F828D20FD4";
         private const string InvalidCredentialsMessage =
             "Please set up the credentials correctly. If you are setting them through environment variables, please ensure that ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET are set correctly. See https://help.aliyun.com/zh/sdk/developer-reference/configure-the-alibaba-cloud-accesskey-environment-variable-on-linux-macos-and-windows-systems for more details.";

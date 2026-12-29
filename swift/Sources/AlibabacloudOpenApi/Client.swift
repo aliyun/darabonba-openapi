@@ -64,6 +64,11 @@ open class Client {
 
     public var _spi: AlibabacloudGatewaySPI.Client?
 
+    var _attributeMap: AlibabacloudGatewaySPI.AttributeMap?
+
+    private let _attributeMapLock = NSLock()
+    private let configuredEndpoint: String?
+
     public var _globalParameters: GlobalParameters?
 
     public var _key: String?
@@ -108,6 +113,7 @@ open class Client {
         else if (!TeaUtils.Client.isUnset(config.credential)) {
             self._credential = config.credential
         }
+        self.configuredEndpoint = config.endpoint
         self._endpoint = config.endpoint
         self._endpointType = config.endpointType
         self._ossPrivateUrl = config.ossPrivateUrl
@@ -139,6 +145,26 @@ open class Client {
         self._ca = config.ca
         self._disableHttp2 = config.disableHttp2
         self._tlsMinVersion = config.tlsMinVersion
+        self._attributeMap = AlibabacloudGatewaySPI.AttributeMap([:])
+        self._attributeMap?.key = [:]
+        if type(of: self) == Client.self {
+            self._attributeMap?.key?["productVersion"] = "n"
+            self._attributeMap?.key?["endpointSource"] = TeaUtils.Client.empty(config.endpoint) ? "u" : "p"
+        }
+    }
+
+    /// Called by generated product clients after endpoint resolution, before the first request.
+    /// Older clients omit this call and keep their existing User-Agent format.
+    public static func registerProduct(_ client: Client, version: String) {
+        guard type(of: client) != Client.self else { return }
+        client._attributeMapLock.lock()
+        defer { client._attributeMapLock.unlock() }
+        let endpoint = client._endpoint ?? ""
+        let source = endpoint.isEmpty ? "u" : (endpoint == client.configuredEndpoint ? "p" : "l")
+        var keys = client._attributeMap?.key ?? [:]
+        keys["endpointSource"] = source
+        keys["productVersion"] = version.isEmpty ? "u" : version
+        client._attributeMap?.key = keys
     }
 
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
@@ -233,7 +259,7 @@ open class Client {
 
                     ], globalHeaders, extendsHeaders, request.headers ?? [:], headers)
                 }
-                self.refreshAnonymousUserAgent(&_request.headers, authType)
+                self.refreshAnonymousUserAgent(&_request.headers, authType, request)
                 if (!TeaUtils.Client.isUnset(request.body)) {
                     var m: [String: Any] = try TeaUtils.Client.assertAsMap(request.body)
                     var tmp: [String: Any] = TeaUtils.Client.anyifyMapValue(AlibabaCloudOpenApiUtil.Client.query(m))
@@ -273,7 +299,7 @@ open class Client {
                         _request.query["Signature"] = AlibabaCloudOpenApiUtil.Client.getRPCSignature(signedParam, _request.method, accessKeySecret);
                     }
                 }
-                self.applyCredentialSnapshotUserAgent(&_request.headers, authType, signingCredential)
+                self.applyCredentialSnapshotUserAgent(&_request.headers, authType, signingCredential, request)
                 _lastRequest = _request
                 var _response: Tea.TeaResponse = try await Tea.TeaCore.doAction(_request, _runtime)
                 if (TeaUtils.Client.is4xx(_response.statusCode) || TeaUtils.Client.is5xx(_response.statusCode)) {
@@ -426,7 +452,7 @@ open class Client {
                     "x-acs-action": action as! String,
 
                 ], globalHeaders, extendsHeaders, request.headers ?? [:])
-                self.refreshAnonymousUserAgent(&_request.headers, authType)
+                self.refreshAnonymousUserAgent(&_request.headers, authType, request)
                 if (!TeaUtils.Client.isUnset(request.body)) {
                     _request.body = Tea.TeaCore.toReadable(TeaUtils.Client.toJSONString(request.body))
                     _request.headers["content-type"] = "application/json; charset=utf-8";
@@ -462,7 +488,7 @@ open class Client {
                         _request.headers["authorization"] = "acs " + (accessKeyId as! String) + ":" + (AlibabaCloudOpenApiUtil.Client.getROASignature(stringToSign, accessKeySecret));
                     }
                 }
-                self.applyCredentialSnapshotUserAgent(&_request.headers, authType, signingCredential)
+                self.applyCredentialSnapshotUserAgent(&_request.headers, authType, signingCredential, request)
                 _lastRequest = _request
                 var _response: Tea.TeaResponse = try await Tea.TeaCore.doAction(_request, _runtime)
                 if (TeaUtils.Client.equalNumber(_response.statusCode, 204)) {
@@ -621,7 +647,7 @@ open class Client {
                     "x-acs-action": action as! String,
 
                 ], globalHeaders, extendsHeaders, request.headers ?? [:])
-                self.refreshAnonymousUserAgent(&_request.headers, authType)
+                self.refreshAnonymousUserAgent(&_request.headers, authType, request)
                 if (!TeaUtils.Client.isUnset(request.body)) {
                     var m: [String: Any] = try TeaUtils.Client.assertAsMap(request.body)
                     _request.body = Tea.TeaCore.toReadable(AlibabaCloudOpenApiUtil.Client.toForm(m))
@@ -658,7 +684,7 @@ open class Client {
                         _request.headers["authorization"] = "acs " + (accessKeyId as! String) + ":" + (AlibabaCloudOpenApiUtil.Client.getROASignature(stringToSign, accessKeySecret));
                     }
                 }
-                self.applyCredentialSnapshotUserAgent(&_request.headers, authType, signingCredential)
+                self.applyCredentialSnapshotUserAgent(&_request.headers, authType, signingCredential, request)
                 _lastRequest = _request
                 var _response: Tea.TeaResponse = try await Tea.TeaCore.doAction(_request, _runtime)
                 if (TeaUtils.Client.equalNumber(_response.statusCode, 204)) {
@@ -822,7 +848,7 @@ open class Client {
                     }
                 }
                 let requestAuthType: String = params.authType ?? ""
-                self.refreshAnonymousUserAgent(&_request.headers, requestAuthType)
+                self.refreshAnonymousUserAgent(&_request.headers, requestAuthType, request)
                 var signatureAlgorithm: String = TeaUtils.Client.defaultString(self._signatureAlgorithm, "ACS3-HMAC-SHA256")
                 var hashedRequestPayload: String = AlibabaCloudOpenApiUtil.Client.hexEncode(AlibabaCloudOpenApiUtil.Client.hash(TeaUtils.Client.toBytes(""), signatureAlgorithm))
                 if (!TeaUtils.Client.isUnset(request.stream)) {
@@ -885,7 +911,7 @@ open class Client {
                         _request.headers["Authorization"] = AlibabaCloudOpenApiUtil.Client.getAuthorization(_request, signatureAlgorithm, hashedRequestPayload, accessKeyId, accessKeySecret);
                     }
                 }
-                self.applyCredentialSnapshotUserAgent(&_request.headers, requestAuthType, signingCredential)
+                self.applyCredentialSnapshotUserAgent(&_request.headers, requestAuthType, signingCredential, request)
                 _lastRequest = _request
                 var _response: Tea.TeaResponse = try await Tea.TeaCore.doAction(_request, _runtime)
                 if (TeaUtils.Client.is4xx(_response.statusCode) || TeaUtils.Client.is5xx(_response.statusCode)) {
@@ -1057,15 +1083,20 @@ open class Client {
                 requestContext.credential = spiSigning.credential
                 requestContext.signatureVersion = self._signatureVersion ?? ""
                 requestContext.signatureAlgorithm = self._signatureAlgorithm ?? ""
-                var gatewayHeaders = requestContext.headers ?? [:]
+                let originalGatewayHeaders = requestContext.headers ?? [:]
+                var gatewayHeaders = originalGatewayHeaders
+                let initialMetadata = self.userAgentMetadata(request)
                 Utils.applyUserAgentForAuthTypeWithSnapshot(&gatewayHeaders, self._userAgent,
                     self._disableSdkUserAgentInsights, "a", params.authType ?? "",
-                    spiSigning.type, spiSigning.path)
+                    spiSigning.type, spiSigning.path, endpointSource: initialMetadata.endpointSource,
+                    productVersion: initialMetadata.productVersion)
                 requestContext.userAgent = gatewayHeaders["user-agent"]
                 requestContext.headers = gatewayHeaders
+                let sdkUserAgentSnapshot = requestContext.userAgent
+                let requestEndpoint = try endpointForRequest(request)
                 var configurationContext: AlibabacloudGatewaySPI.InterceptorContext.Configuration = AlibabacloudGatewaySPI.InterceptorContext.Configuration([
                     "regionId": self._regionId ?? "",
-                    "endpoint": try endpointForRequest(request),
+                    "endpoint": requestEndpoint,
                     "endpointRule": self._endpointRule ?? "",
                     "endpointMap": self._endpointMap ?? [:],
                     "endpointType": self._endpointType ?? "",
@@ -1075,7 +1106,19 @@ open class Client {
                 let interceptorContext = AlibabacloudGatewaySPI.InterceptorContext()
                 interceptorContext.request = requestContext
                 interceptorContext.configuration = configurationContext
-                var attributeMap: AlibabacloudGatewaySPI.AttributeMap = attributeMapWithEndpointSuffix(AlibabacloudGatewaySPI.AttributeMap([:]))
+                self._attributeMapLock.lock()
+                if self._attributeMap == nil {
+                    self._attributeMap = AlibabacloudGatewaySPI.AttributeMap([:])
+                }
+                let sharedAttributeMap = self._attributeMap!
+                let originalAttributeMap = Client.copyAttributeMap(sharedAttributeMap)
+                var attributeMap: AlibabacloudGatewaySPI.AttributeMap = attributeMapWithEndpointSuffix(Client.copyAttributeMap(sharedAttributeMap))
+                let beforeAttributeMap = attributeMapWithEndpointSuffix(Client.copyAttributeMap(originalAttributeMap))
+                self._attributeMapLock.unlock()
+                attributeMap.key?.removeValue(forKey: "endpointSource")
+                defer {
+                    self.mergeAttributeMap(sharedAttributeMap, beforeAttributeMap, attributeMap)
+                }
                 if let localGateway = self._spi as? LocalHTTPGateway {
                     try await localGateway.prepare(interceptorContext)
                     let prepared = interceptorContext.request
@@ -1121,7 +1164,56 @@ open class Client {
                     ]
                 }
                 try await self._spi!.modifyConfiguration(interceptorContext as! AlibabacloudGatewaySPI.InterceptorContext, attributeMap as! AlibabacloudGatewaySPI.AttributeMap)
+                var finalMetadata = initialMetadata
+                let hasPhase2Metadata = finalMetadata.endpointSource != nil || finalMetadata.productVersion != nil
+                let hasSpiSource = attributeMap.key?.keys.contains("endpointSource") == true
+                let spiSource = attributeMap.key?["endpointSource"]
+                if hasPhase2Metadata && !Client.endpointAuthorityEqual(interceptorContext.configuration?.endpoint, requestEndpoint) {
+                    let locallyResolved = finalMetadata.endpointSource == "l" && (self._endpoint ?? "").isEmpty &&
+                        ((self._productId ?? "").isEmpty == false || (self._endpointRule ?? "").isEmpty == false || (self._endpointMap?.isEmpty == false))
+                    finalMetadata.endpointSource = ["p", "l", "s", "u"].contains(spiSource ?? "") ? spiSource : (locallyResolved ? "l" : "u")
+                } else if hasPhase2Metadata && hasSpiSource && request.endpointOverride?.isEmpty != false {
+                    finalMetadata.endpointSource = ["p", "l", "s", "u"].contains(spiSource ?? "") ? spiSource : "u"
+                }
+                let preparedUserAgent = sdkUserAgentSnapshot
+                var configuredHeaders = interceptorContext.request?.headers ?? gatewayHeaders
+                let configuredHeaderUserAgent = configuredHeaders.first(where: { $0.key.lowercased() == "user-agent" })?.value
+                var sdkUserAgentOwned = false
+                var configuredUserAgent: String? = configuredHeaderUserAgent
+                if configuredHeaderUserAgent == nil {
+                    if let propertyUserAgent = interceptorContext.request?.userAgent, propertyUserAgent != preparedUserAgent {
+                        configuredUserAgent = propertyUserAgent
+                    } else {
+                        Utils.applyUserAgentForAuthTypeWithSnapshot(&configuredHeaders, self._userAgent,
+                            self._disableSdkUserAgentInsights, "a", params.authType ?? "",
+                            spiSigning.type, spiSigning.path, endpointSource: finalMetadata.endpointSource,
+                            productVersion: finalMetadata.productVersion)
+                        configuredUserAgent = configuredHeaders.first(where: { $0.key.lowercased() == "user-agent" })?.value
+                        sdkUserAgentOwned = self._disableSdkUserAgentInsights != true
+                    }
+                } else if self._disableSdkUserAgentInsights != true && Client.userAgentMatchesSnapshot(configuredHeaders, preparedUserAgent) {
+                    Utils.applyUserAgentEndpointSource(&configuredHeaders, finalMetadata.endpointSource ?? "u")
+                    configuredUserAgent = configuredHeaders.first(where: { $0.key.lowercased() == "user-agent" })?.value
+                    sdkUserAgentOwned = self._disableSdkUserAgentInsights != true
+                }
+                interceptorContext.request?.headers = configuredHeaders
+                if configuredHeaderUserAgent == nil || interceptorContext.request?.userAgent == preparedUserAgent {
+                    interceptorContext.request?.userAgent = configuredUserAgent
+                }
+                let configuredEndpoint = interceptorContext.configuration?.endpoint
                 try await self._spi!.modifyRequest(interceptorContext as! AlibabacloudGatewaySPI.InterceptorContext, attributeMap as! AlibabacloudGatewaySPI.AttributeMap)
+                let finalHeaders = interceptorContext.request?.headers ?? [:]
+                let finalHost = finalHeaders["host"]
+                if sdkUserAgentOwned, let finalHost = finalHost,
+                    !Client.endpointAuthorityEqual(finalHost, configuredEndpoint),
+                    Client.userAgentMatchesSnapshot(finalHeaders, configuredUserAgent) {
+                    var correctedHeaders = interceptorContext.request?.headers ?? [:]
+                    Utils.applyUserAgentEndpointSource(&correctedHeaders, "u")
+                    interceptorContext.request?.headers = correctedHeaders
+                    if interceptorContext.request?.userAgent == configuredUserAgent {
+                        interceptorContext.request?.userAgent = correctedHeaders.first(where: { $0.key.lowercased() == "user-agent" })?.value
+                    }
+                }
                 _request.protocol_ = interceptorContext.request!.protocol_ ?? ""
                 _request.method = interceptorContext.request!.method ?? ""
                 _request.pathname = interceptorContext.request!.pathname ?? ""
@@ -1299,13 +1391,66 @@ open class Client {
         request.protocol_ = scheme
         request.method = "POST"
         request.pathname = pathname
+        let productVersion = self.userAgentMetadata().productVersion
         request.headers = [
             "host": host,
             "date": TeaUtils.Client.getDateUTCString(),
-            "user-agent": self._getUserAgentValue(nil, nil, asyncCall: "n"),
+            "user-agent": Utils.getUserAgentValue(self._userAgent, self._disableSdkUserAgentInsights,
+                asyncCall: "n", credentialType: self._credential?.getType(), endpointSource: "p", productVersion: productVersion),
             "content-type": "multipart/form-data; boundary=" + boundary
         ]
         return request
+    }
+
+    private static func userAgentMatchesSnapshot(_ headers: [String: String], _ expected: String?) -> Bool {
+        guard let expected = expected else { return false }
+        var matched = false
+        for (key, value) in headers where key.lowercased() == "user-agent" {
+            matched = true
+            if value != expected { return false }
+        }
+        return matched
+    }
+
+    private static func canonicalEndpointAuthority(_ authority: String?) -> String {
+        let value = (authority ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var host = value
+        var port = ""
+        if value.hasPrefix("["), let closing = value.firstIndex(of: "]") {
+            host = String(value[...closing])
+            port = String(value[value.index(after: closing)...])
+        } else if let colon = value.lastIndex(of: ":"), value.firstIndex(of: ":") == colon {
+            host = String(value[..<colon])
+            port = String(value[colon...])
+        }
+        while host.hasSuffix(".") { host.removeLast() }
+        return host + port
+    }
+
+    private static func endpointAuthorityEqual(_ left: String?, _ right: String?) -> Bool {
+        return canonicalEndpointAuthority(left) == canonicalEndpointAuthority(right)
+    }
+
+    func userAgentMetadata(_ request: OpenApiRequest? = nil) -> (endpointSource: String?, productVersion: String?) {
+        _attributeMapLock.lock()
+        defer { _attributeMapLock.unlock() }
+        let attributedSource = self._attributeMap?.key?["endpointSource"]
+        let productVersion = self._attributeMap?.key?["productVersion"]
+        if attributedSource == nil && productVersion == nil {
+            return (nil, nil)
+        }
+        var endpointSource = "u"
+        if request?.endpointOverride?.isEmpty == false {
+            endpointSource = "p"
+        } else if let source = attributedSource, ["p", "l", "s", "u"].contains(source) {
+            endpointSource = source
+        }
+        if endpointSource == "u" && (self._endpoint ?? "").isEmpty &&
+            ((self._productId ?? "").isEmpty == false || (self._endpointRule ?? "").isEmpty == false || (self._endpointMap?.isEmpty == false)) {
+            // POP resolves productId/endpointRule/endpointMap locally.
+            endpointSource = "l"
+        }
+        return (endpointSource, productVersion?.isEmpty == false ? productVersion : nil)
     }
 
     func _getUserAgentValue(_ authType: String? = nil, _ headers: [String: String]? = nil, asyncCall: String = "a", credentialPath: String? = nil, credentialTypeOverride: String? = nil) -> String {
@@ -1316,14 +1461,17 @@ open class Client {
         if let authType = authType {
             credentialType = Utils.credentialTypeForAuthType(headers: headers ?? [:], authType: authType, credentialType: credentialType)
         }
-        return Utils.getUserAgentValueWithSnapshot(self._userAgent, self._disableSdkUserAgentInsights, asyncCall, credentialType, credentialPath)
+        let metadata = self.userAgentMetadata()
+        return Utils.getUserAgentValueWithSnapshot(self._userAgent, self._disableSdkUserAgentInsights, asyncCall, credentialType, credentialPath, endpointSource: metadata.endpointSource, productVersion: metadata.productVersion)
     }
 
     /// Resolve the anonymous request from its merged caller-supplied headers.
-    func refreshAnonymousUserAgent(_ headers: inout [String: String], _ authType: String) {
+    func refreshAnonymousUserAgent(_ headers: inout [String: String], _ authType: String, _ request: OpenApiRequest? = nil) {
         if authType == "Anonymous" {
+            let metadata = self.userAgentMetadata(request)
             Utils.applyUserAgentForAuthTypeWithSnapshot(&headers, self._userAgent,
-                self._disableSdkUserAgentInsights, "a", authType, nil, nil)
+                self._disableSdkUserAgentInsights, "a", authType, nil, nil,
+                endpointSource: metadata.endpointSource, productVersion: metadata.productVersion)
         }
     }
 
@@ -1461,14 +1609,16 @@ open class Client {
     }
 
     /// Assemble the official block from the same credential that signed this request.
-    func applyCredentialSnapshotUserAgent(_ headers: inout [String: String], _ authType: String, _ credential: Any?) {
+    func applyCredentialSnapshotUserAgent(_ headers: inout [String: String], _ authType: String, _ credential: Any?, _ request: OpenApiRequest? = nil) {
         if authType == "Anonymous" {
             return
         }
         let path = credential != nil ? Utils.credentialPathSnapshot(credential) : self.credentialPathSnapshot()
         let type = (credential as? AlibabaCloudCredentials.Credential)?.getType() ?? self._credential?.getType()
+        let metadata = self.userAgentMetadata(request)
         Utils.applyUserAgentForAuthTypeWithSnapshot(&headers, self._userAgent,
-            self._disableSdkUserAgentInsights, "a", authType, type, path)
+            self._disableSdkUserAgentInsights, "a", authType, type, path,
+            endpointSource: metadata.endpointSource, productVersion: metadata.productVersion)
     }
 
     public func getUserAgent() -> String {
@@ -1484,6 +1634,59 @@ open class Client {
         if suffix.isEmpty { suffix = "aliyuncs.com" }
         let old = ".aliyuncs.com"
         return suffix != "aliyuncs.com" && endpoint.hasSuffix(old) ? String(endpoint.dropLast(old.count)) + "." + suffix : endpoint
+    }
+
+    private static func copyAttributeMap(_ source: AlibabacloudGatewaySPI.AttributeMap) -> AlibabacloudGatewaySPI.AttributeMap {
+        let copied = AlibabacloudGatewaySPI.AttributeMap([:])
+        copied.key = source.key ?? [:]
+        copied.attributes = source.attributes
+        return copied
+    }
+
+    private static func attributeValuesEqual(_ left: Any, _ right: Any) -> Bool {
+        if let left = left as? AnyHashable, let right = right as? AnyHashable {
+            return left == right
+        }
+        if let left = left as? NSObject, let right = right as? NSObject {
+            return left.isEqual(right)
+        }
+        return false
+    }
+
+    private func mergeAttributeMap(_ shared: AlibabacloudGatewaySPI.AttributeMap,
+        _ before: AlibabacloudGatewaySPI.AttributeMap, _ request: AlibabacloudGatewaySPI.AttributeMap) {
+        _attributeMapLock.lock()
+        defer { _attributeMapLock.unlock() }
+        var keys = shared.key ?? [:]
+        let beforeKeys = before.key ?? [:]
+        let requestKeys = request.key ?? [:]
+        for (name, _) in beforeKeys where name != "endpointSource" && requestKeys[name] == nil {
+            keys.removeValue(forKey: name)
+        }
+        for (name, value) in requestKeys where name != "endpointSource" {
+            if beforeKeys[name] == nil || beforeKeys[name] != value {
+                keys[name] = value
+            }
+        }
+        shared.key = keys
+        if shared.attributes != nil || request.attributes != nil {
+            var attributes = shared.attributes ?? [:]
+            let beforeAttributes = before.attributes ?? [:]
+            let requestAttributes = request.attributes ?? [:]
+            for (name, _) in beforeAttributes where requestAttributes[name] == nil {
+                attributes.removeValue(forKey: name)
+            }
+            for (name, value) in requestAttributes {
+                if let previous = beforeAttributes[name] {
+                    if !Self.attributeValuesEqual(previous, value) {
+                        attributes[name] = value
+                    }
+                } else {
+                    attributes[name] = value
+                }
+            }
+            shared.attributes = attributes
+        }
     }
 
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
@@ -1577,6 +1780,8 @@ open class Client {
     }
 
     public func getRpcHeaders() throws -> [String: String] {
+        _attributeMapLock.lock()
+        defer { _attributeMapLock.unlock() }
         var headers: [String: String] = self._headers ?? [:]
         self._headers = nil
         return headers as! [String: String]

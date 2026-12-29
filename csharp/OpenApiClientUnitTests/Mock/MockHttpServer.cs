@@ -27,6 +27,9 @@ namespace OpenApiClientUnitTests.Mock
         public int RequestCount { get; private set; }
         public List<string> RetryAttempts { get; } = new List<string>();
         public List<string> RetryDelays { get; } = new List<string>();
+        public string BlockRequestHeaderValue { get; set; }
+        public ManualResetEventSlim BlockedRequest { get; } = new ManualResetEventSlim(false);
+        public ManualResetEventSlim ReleaseBlockedRequest { get; } = new ManualResetEventSlim(false);
 
         public MockHttpServer()
         {
@@ -70,6 +73,15 @@ namespace OpenApiClientUnitTests.Mock
         {
             var req = context.Request;
             var res = context.Response;
+
+            if (BlockRequestHeaderValue != null && req.Headers["x-merge-case"] == BlockRequestHeaderValue)
+            {
+                BlockedRequest.Set();
+                if (!ReleaseBlockedRequest.Wait(TimeSpan.FromSeconds(10)))
+                {
+                    throw new TimeoutException("timed out waiting to release the blocked test request");
+                }
+            }
 
             if (ThrottlingMode)
             {
@@ -233,6 +245,9 @@ namespace OpenApiClientUnitTests.Mock
         public void Dispose()
         {
             _running = false;
+            ReleaseBlockedRequest.Set();
+            BlockedRequest.Dispose();
+            ReleaseBlockedRequest.Dispose();
             try
             {
                 _listener.Stop();

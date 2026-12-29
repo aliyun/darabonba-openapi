@@ -7,10 +7,34 @@ import OpenApiUtil from '../src/utils';
 
 const DEFAULT = OpenApiUtil.getUserAgent('');
 const internals = UserAgent as any;
-const CORE_VERSION = internals.USER_AGENT_CORE_VERSION;
+const CORE_VERSION = require('../package.json').version;
 const BLOCK = ' acua/0.5.0 (' + internals.formatUserAgentFields(internals.officialUserAgentFields()) + ')';
 
 describe('getUserAgentValue', () => {
+  it('reports a new package version without changing the client and tolerates missing metadata', () => {
+    const file = require.resolve('../src/internal/useragent');
+    const manifest = require.resolve('../package.json');
+    const original = require.cache[file];
+    const saved = require.cache[manifest].exports;
+    try {
+      for (const [version, expected] of [['2.4.1-rc.2', '2.4.1-rc.2'], ['1;pv=other', 'u'], [null, 'u']]) {
+        delete require.cache[file];
+        require.cache[manifest].exports = version ? { version } : null;
+        const client = require(file).default;
+        assert.ok(client.getUserAgentValue('', false).includes('d=openapi-core@' + expected + ';'));
+      }
+    } finally {
+      require.cache[manifest].exports = saved;
+      require.cache[file] = original;
+    }
+  });
+  it('does not expose phase 2 metadata helpers as new runtime statics', () => {
+    assert.strictEqual((UserAgent as any).applyUserAgentWithMetadata, undefined);
+    assert.strictEqual((UserAgent as any).applyUserAgentForAuthTypeWithSnapshotAndMetadata, undefined);
+    assert.strictEqual(typeof UserAgent.applyUserAgent, 'function');
+    assert.strictEqual(typeof UserAgent.applyUserAgentForAuthTypeWithSnapshot, 'function');
+  });
+
   it('reports the real core version without a leading v in d', () => {
     const fields = internals.officialUserAgentFields();
     assert.strictEqual(fields.d, 'openapi-core@' + CORE_VERSION);
@@ -49,6 +73,31 @@ describe('getUserAgentValue', () => {
   it('keeps the SDK prefix and appends the official block', () => {
     assert.strictEqual(UserAgent.getUserAgentValue(''), DEFAULT + BLOCK);
     assert.strictEqual(UserAgent.getUserAgentValue('', false), DEFAULT + BLOCK);
+    assert.ok(BLOCK.indexOf('ep=') === -1);
+    assert.ok(BLOCK.indexOf('pv=') === -1);
+  });
+
+  it('uses acua/1.0.0 and the existing formatter for request metadata', () => {
+    const fields = {
+      ...internals.officialUserAgentFields('a', 'sts', undefined, 'p,t'),
+      ep: 'l',
+      pv: '1.2.3',
+    };
+    const expected = `${DEFAULT} acua/1.0.0 (${internals.formatUserAgentFields(fields)}) acuc/0.1 (caller)`;
+    assert.strictEqual(internals.getUserAgentValueWithMetadata('caller', false, 'a', 'sts', 'p,t', 'l', '1.2.3'), expected);
+    assert.ok(expected.indexOf('ep=l') !== -1);
+    assert.ok(expected.indexOf('pv=1.2.3') !== -1);
+    assert.ok(expected.indexOf('f=') === -1);
+  });
+
+  it('defaults phase2 endpoint source to unknown and omits empty product versions', () => {
+    const out = internals.getUserAgentValueWithMetadata('', false, 'n', undefined, undefined, undefined, '');
+    assert.ok(out.indexOf(' acua/1.0.0 (') !== -1, out);
+    assert.ok(out.indexOf('ep=u') !== -1, out);
+    assert.ok(out.indexOf('pv=') === -1, out);
+    assert.strictEqual(internals.getUserAgentValueWithMetadata('plain-agent', true, 'n', undefined, undefined, 'p', 'n'), `${DEFAULT} plain-agent`);
+    const defaultAsync = internals.getUserAgentValueWithMetadata('', false, undefined, undefined, undefined, 'u', '');
+    assert.ok(defaultAsync.indexOf('ac=u') !== -1, defaultAsync);
   });
 
   it('escapes caller content in the acuc segment only', () => {
@@ -158,6 +207,7 @@ describe('getUserAgentValue', () => {
       ['cs=u', { cs: 'Cloud\tSSO' }],
       ['cm=u', { cm: '1\n' }],
       ['ac=u', { ac: '1\u007f' }],
+      ['ep=u', { ep: 'p\n' }],
     ];
     cases.forEach(([want, fields]) => {
       assert.strictEqual(internals.formatUserAgentFields(fields), want);
@@ -307,12 +357,12 @@ describe('credential path derivation', () => {
 
     const withCaller: any = { 'User-Agent': 'request-caller' };
     apply(withCaller, 'client', 'configured', false, 'n', undefined, 'AK');
-    assert.ok(withCaller['user-agent'].indexOf('acuc/0.1 (request-caller)') !== -1);
-    assert.strictEqual(withCaller['User-Agent'], undefined);
+    assert.ok(withCaller['User-Agent'].indexOf('acuc/0.1 (request-caller)') !== -1);
+    assert.strictEqual(withCaller['user-agent'], undefined);
 
     const invalid: any = { 'uSeR-aGeNt': 'bad\tcaller' };
     apply(invalid, 'client', 'configured', false, 'n', undefined, 'AK');
-    assert.ok(invalid['user-agent'].indexOf('acuc/0.1 (configured)') !== -1);
+    assert.ok(invalid['uSeR-aGeNt'].indexOf('acuc/0.1 (configured)') !== -1);
 
     const builtValue = DEFAULT + BLOCK;
     const built: any = { 'user-agent': builtValue };
@@ -333,27 +383,27 @@ describe('credential path derivation', () => {
     };
     apply(withProvider, 'client', 'caller', false, 'n',
       { getType: () => 'access_key' }, 'AK');
-    assert.ok(withProvider['user-agent'].indexOf('cp=u,a') !== -1, withProvider['user-agent']);
-    assert.ok(withProvider['user-agent'].indexOf('cp=c,a') === -1, withProvider['user-agent']);
+    assert.ok(withProvider['User-Agent'].indexOf('cp=u,a') !== -1, withProvider['User-Agent']);
+    assert.ok(withProvider['User-Agent'].indexOf('cp=c,a') === -1, withProvider['User-Agent']);
 
     const anonymous: any = { 'User-Agent': 'request-caller' };
     apply(anonymous, 'client', 'configured', false, 'n',
       { getType: () => 'access_key' }, 'Anonymous');
-    assert.ok(anonymous['user-agent'].indexOf('cp=n') !== -1, anonymous['user-agent']);
-    assert.ok(anonymous['user-agent'].indexOf('cp=p') === -1, anonymous['user-agent']);
+    assert.ok(anonymous['User-Agent'].indexOf('cp=n') !== -1, anonymous['User-Agent']);
+    assert.ok(anonymous['User-Agent'].indexOf('cp=p') === -1, anonymous['User-Agent']);
 
     const anonymousBearer: any = { Authorization: 'Bearer caller-token', 'User-Agent': 'request-caller' };
     apply(anonymousBearer, 'client', 'configured', false, 'n', undefined, 'Anonymous');
-    assert.ok(anonymousBearer['user-agent'].indexOf('cp=u,b') !== -1, anonymousBearer['user-agent']);
+    assert.ok(anonymousBearer['User-Agent'].indexOf('cp=u,b') !== -1, anonymousBearer['User-Agent']);
 
     const anonymousIdToken: any = { 'x-acs-zero-trust-idtoken': 'id-token', 'User-Agent': 'request-caller' };
     apply(anonymousIdToken, 'client', 'configured', false, 'n', undefined, 'Anonymous');
-    assert.ok(anonymousIdToken['user-agent'].indexOf('cp=u,d') !== -1, anonymousIdToken['user-agent']);
+    assert.ok(anonymousIdToken['User-Agent'].indexOf('cp=u,d') !== -1, anonymousIdToken['User-Agent']);
 
     const broken: any = { 'User-Agent': 'request-caller' };
     apply(broken, 'client', 'configured', false, 'n',
       { getType: () => { throw new Error('boom'); } }, 'AK');
-    assert.ok(broken['user-agent'].indexOf('cp=u') !== -1);
+    assert.ok(broken['User-Agent'].indexOf('cp=u') !== -1);
   });
 });
 
@@ -399,5 +449,17 @@ describe('snapshot contract helpers', () => {
     const value = (UserAgent as any).getUserAgentValueWithSnapshot('configured', false, 'n', 'sts', 'p,t');
     assert.ok(value.includes('cp=p,t'), value);
     assert.ok(value.includes('acuc/0.1 (configured)'), value);
+  });
+
+  it('adds request metadata without changing caller or credential handling', () => {
+    const headers: any = { 'User-Agent': 'caller-ua' };
+    UserAgent.applyUserAgentForAuthTypeWithSnapshot(headers, 'configured', false, 'a', 'AK', 'sts', 'p,t', 'l', '2.3.4');
+    assert.strictEqual(Object.keys(headers).length, 1);
+    assert.ok(headers['User-Agent'].includes(' acua/1.0.0 ('), headers['User-Agent']);
+    assert.ok(headers['User-Agent'].includes('ac=y'), headers['User-Agent']);
+    assert.ok(headers['User-Agent'].includes('cp=p,t'), headers['User-Agent']);
+    assert.ok(headers['User-Agent'].includes('ep=l'), headers['User-Agent']);
+    assert.ok(headers['User-Agent'].includes('pv=2.3.4'), headers['User-Agent']);
+    assert.ok(headers['User-Agent'].includes('acuc/0.1 (caller-ua)'), headers['User-Agent']);
   });
 });

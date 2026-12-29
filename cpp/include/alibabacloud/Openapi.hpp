@@ -8,6 +8,7 @@
 #include <darabonba/Runtime.hpp>
 #include <alibabacloud/gateway/SPI.hpp>
 #include <map>
+#include <utility>
 #include <alibabacloud/credentials/Client.hpp>
 #include <darabonba/policy/Retry.hpp>
 using namespace std;
@@ -16,6 +17,7 @@ namespace AlibabaCloud
 {
 namespace OpenApi
 {
+  namespace Utils { class UserAgentTestAccess; }
   class Client {
     public:
 
@@ -86,7 +88,17 @@ namespace OpenApi
       json getAccessDeniedDetail(const json &err);
     protected:
       string endpointForRequest(const Utils::Models::OpenApiRequest &request);
+    private:
+      friend class Utils::UserAgentTestAccess;
+      pair<string, string> userAgentMetadata(const Utils::Models::OpenApiRequest *request = nullptr) const;
+      static string requestHeader(const map<string, string> &headers, const string &name);
+      static bool userAgentMatchesSnapshot(const map<string, string> &headers, const string &expected);
+      static string canonicalEndpointAuthority(const string &authority);
+      static bool endpointAuthorityEqual(const string &left, const string &right);
+      static void applyUserAgentEndpointSource(InterceptorContextRequest &request,
+        const string &expected, const string &endpointSource);
 
+    protected:
       string _endpoint;
 
       string _regionId;

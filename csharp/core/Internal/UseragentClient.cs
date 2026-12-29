@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using AlibabaCloud.GatewaySpi.Models;
 using Aliyun.Credentials;
 using Aliyun.Credentials.Models;
 using Aliyun.Credentials.Provider;
@@ -14,9 +17,80 @@ namespace AlibabaCloud.OpenApiClient.Internal
 {
     internal static class UseragentClient
     {
-        internal const string OpenApiCoreVersion = "0.2.4";
+        internal static readonly string OpenApiCoreVersion = ReadCoreVersion();
+
+        private static string ReadCoreVersion()
+        {
+            var attribute = (AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
+                typeof(UseragentClient).Assembly, typeof(AssemblyInformationalVersionAttribute));
+            return attribute == null || String.IsNullOrEmpty(attribute.InformationalVersion)
+                ? "u" : attribute.InformationalVersion;
+        }
+
+        private static readonly object AttributeMapLock = new object();
+
+        internal static AttributeMap CopyAttributeMap(AttributeMap source)
+        {
+            lock (AttributeMapLock)
+            {
+                return new AttributeMap
+                {
+                    Key = source.Key == null ? null : new Dictionary<string, string>(source.Key),
+                    Attributes = source.Attributes == null ? null : new Dictionary<string, object>(source.Attributes)
+                };
+            }
+        }
+
+        internal static void MergeAttributeMap(AttributeMap source, AttributeMap before, AttributeMap request)
+        {
+            lock (AttributeMapLock)
+            {
+                source.Key = source.Key ?? new Dictionary<string, string>();
+                var beforeKeys = before.Key ?? new Dictionary<string, string>();
+                var requestKeys = request.Key ?? new Dictionary<string, string>();
+                foreach (var key in beforeKeys.Keys)
+                {
+                    if (key != "endpointSource" && !requestKeys.ContainsKey(key))
+                    {
+                        source.Key.Remove(key);
+                    }
+                }
+                foreach (var pair in requestKeys)
+                {
+                    string beforeValue;
+                    if (pair.Key != "endpointSource" &&
+                        (!beforeKeys.TryGetValue(pair.Key, out beforeValue) || pair.Value != beforeValue))
+                    {
+                        source.Key[pair.Key] = pair.Value;
+                    }
+                }
+                if (source.Attributes != null || request.Attributes != null)
+                {
+                    source.Attributes = source.Attributes ?? new Dictionary<string, object>();
+                    var beforeAttributes = before.Attributes ?? new Dictionary<string, object>();
+                    var requestAttributes = request.Attributes ?? new Dictionary<string, object>();
+                    foreach (var key in beforeAttributes.Keys)
+                    {
+                        if (!requestAttributes.ContainsKey(key))
+                        {
+                            source.Attributes.Remove(key);
+                        }
+                    }
+                    foreach (var pair in requestAttributes)
+                    {
+                        object beforeValue;
+                        if (!beforeAttributes.TryGetValue(pair.Key, out beforeValue) || !object.Equals(pair.Value, beforeValue))
+                        {
+                            source.Attributes[pair.Key] = pair.Value;
+                        }
+                    }
+                }
+            }
+        }
 
         internal const string UserAgentAcuaPrefix = "acua/0.5.0";
+
+        internal const string UserAgentAcuaPhase2Prefix = "acua/1.0.0";
 
         internal const string UserAgentAcucPrefix = "acuc/0.1";
 
@@ -279,15 +353,35 @@ namespace AlibabaCloud.OpenApiClient.Internal
         internal static string GetUserAgentValue(string userAgent, bool? disableSdkUserAgentInsights,
             string asyncCall, string credentialType, string providerName, string credentialPath)
         {
+            return BuildUserAgent(userAgent, disableSdkUserAgentInsights, UserAgentAcuaPrefix,
+                OfficialUserAgentFields(asyncCall, credentialType, providerName, credentialPath));
+        }
+
+        internal static string GetUserAgentValueWithMetadata(string userAgent, bool? disableSdkUserAgentInsights,
+            string asyncCall, string credentialType, string credentialPath, string endpointSource, string productVersion)
+        {
+            var officialFields = OfficialUserAgentFields(asyncCall, credentialType, null, credentialPath);
+            officialFields["ep"] = endpointSource == "p" || endpointSource == "l" || endpointSource == "s" || endpointSource == "u"
+                ? endpointSource : "u";
+            if (!string.IsNullOrEmpty(productVersion))
+            {
+                officialFields["pv"] = productVersion;
+            }
+            return BuildUserAgent(userAgent, disableSdkUserAgentInsights, UserAgentAcuaPhase2Prefix, officialFields);
+        }
+
+        private static string BuildUserAgent(string userAgent, bool? disableSdkUserAgentInsights,
+            string prefix, IDictionary<string, string> officialFields)
+        {
             if (disableSdkUserAgentInsights == true)
             {
                 return Utils.GetUserAgent(userAgent);
             }
             var result = Utils.GetDefaultUserAgent();
-            var fields = FormatUserAgentFields(OfficialUserAgentFields(asyncCall, credentialType, providerName, credentialPath));
+            var fields = FormatUserAgentFields(officialFields);
             if (!string.IsNullOrEmpty(fields))
             {
-                result += " " + UserAgentAcuaPrefix + " (" + fields + ")";
+                result += " " + prefix + " (" + fields + ")";
             }
             if (!string.IsNullOrEmpty(userAgent) && IsValidUserAgentText(userAgent))
             {
@@ -377,6 +471,33 @@ namespace AlibabaCloud.OpenApiClient.Internal
                 credentialPath);
         }
 
+        internal static void ApplyUserAgentForAuthTypeWithSnapshotAndMetadata(IDictionary<string, string> headers,
+            string userAgent, bool? disableSdkUserAgentInsights, string asyncCall, string authType,
+            string credentialType, string credentialPath, string endpointSource, string productVersion)
+        {
+            ApplyUserAgent(headers, disableSdkUserAgentInsights == true ? Utils.GetUserAgent(userAgent) : null, userAgent,
+                disableSdkUserAgentInsights, asyncCall, CredentialTypeForAuthType(headers, authType, credentialType),
+                credentialPath, endpointSource, productVersion);
+        }
+
+        private static readonly Regex UserAgentEndpointSourceRegex = new Regex(
+            "(acua/1\\.0\\.0 \\((?:[^)]*?;)?)ep=[plsu]([;)])", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        internal static void ApplyUserAgentEndpointSource(IDictionary<string, string> headers, string endpointSource)
+        {
+            if (headers == null || (endpointSource != "p" && endpointSource != "l" && endpointSource != "s" && endpointSource != "u"))
+            {
+                return;
+            }
+            foreach (var key in new List<string>(headers.Keys))
+            {
+                if (key.ToLowerInvariant() == "user-agent" && headers[key] != null)
+                {
+                    headers[key] = UserAgentEndpointSourceRegex.Replace(headers[key], "$1ep=" + endpointSource + "$2");
+                }
+            }
+        }
+
         internal static string GetUserAgentValueWithSnapshot(string userAgent, bool? disableSdkUserAgentInsights,
             string asyncCall, string credentialType, string credentialPath)
         {
@@ -398,6 +519,14 @@ namespace AlibabaCloud.OpenApiClient.Internal
         internal static void ApplyUserAgent(IDictionary<string, string> headers, string clientUserAgentValue,
             string configuredUserAgent, bool? disableSdkUserAgentInsights, string asyncCall, string credentialType,
             string credentialPath)
+        {
+            ApplyUserAgent(headers, clientUserAgentValue, configuredUserAgent, disableSdkUserAgentInsights,
+                asyncCall, credentialType, credentialPath, null, null);
+        }
+
+        private static void ApplyUserAgent(IDictionary<string, string> headers, string clientUserAgentValue,
+            string configuredUserAgent, bool? disableSdkUserAgentInsights, string asyncCall, string credentialType,
+            string credentialPath, string endpointSource, string productVersion)
         {
             if (headers == null)
             {
@@ -437,7 +566,10 @@ namespace AlibabaCloud.OpenApiClient.Internal
                 return;
             }
             var effective = caller != null && IsValidUserAgentText(caller) ? caller : configuredUserAgent;
-            headers["user-agent"] = GetUserAgentValue(effective, false, asyncCall, credentialType, providerName, credentialPath);
+            headers["user-agent"] = endpointSource == null && productVersion == null
+                ? GetUserAgentValue(effective, false, asyncCall, credentialType, providerName, credentialPath)
+                : GetUserAgentValueWithMetadata(effective, false, asyncCall, credentialType, credentialPath,
+                    endpointSource, productVersion);
         }
 
         /// <summary>

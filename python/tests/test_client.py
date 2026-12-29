@@ -6,6 +6,7 @@ import os
 import re
 import json
 import httpretty
+from alibabacloud_tea_openapi import __version__
 from darabonba.exceptions import TeaException
 from httpretty.core import HTTPrettyRequest
 from aioresponses import aioresponses
@@ -20,6 +21,8 @@ from darabonba.runtime import RuntimeOptions
 from alibabacloud_tea_openapi.utils import Utils as UtilClient
 from darabonba.core import DaraCore
 from unittest import mock
+
+CORE_VERSION_PATTERN = re.escape(__version__)
 
 
 class TestClient(unittest.TestCase):
@@ -274,7 +277,7 @@ class TestClient(unittest.TestCase):
             assert 'test.aliyuncs.com' == request.headers.get('host')
             assert '2022-06-01' == request.headers.get('x-acs-version')
             assert 'TestAPI' == request.headers.get('x-acs-action')
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)',
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)',
                                         request.headers.get('user-agent'))
             content_type = request.headers.get('content-type')
             assert request.body.decode('utf-8') == requestBody, 'unexpected body: {}'.format(request.body)
@@ -367,7 +370,7 @@ class TestClient(unittest.TestCase):
             assert 'test.aliyuncs.com' == request['headers'].get('host')
             assert '2022-06-01' == request['headers'].get('x-acs-version')
             assert 'TestAPI' == request['headers'].get('x-acs-action')
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)',
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)',
                                         request['headers'].get('user-agent'))
             content_type = request['headers'].get('content-type')
             assert request['data'].decode('utf-8') == requestBody, 'unexpected body: {}'.format(request['data'])
@@ -478,7 +481,7 @@ class TestClient(unittest.TestCase):
             assert 'test.aliyuncs.com' == request.headers.get('host')
             assert '2022-06-01' == request.headers.get('x-acs-version')
             assert 'TestAPI' == request.headers.get('x-acs-action')
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)',
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)',
                                         request.headers.get('user-agent'))
             content_type = request.headers.get('content-type')
             assert request.body.decode('utf-8') == requestBody, 'unexpected body: {}'.format(request.body)
@@ -529,7 +532,7 @@ class TestClient(unittest.TestCase):
             assert 'test.aliyuncs.com' == request['headers'].get('host')
             assert '2022-06-01' == request['headers'].get('x-acs-version')
             assert 'TestAPI' == request['headers'].get('x-acs-action')
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)',
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)',
                                         request['headers'].get('user-agent'))
             content_type = request['headers'].get('content-type')
             assert request['data'].decode('utf-8') == requestBody, 'unexpected body: {}'.format(request['data'])
@@ -599,7 +602,7 @@ class TestClient(unittest.TestCase):
             assert None is not request.headers.get('x-acs-signature-nonce')
 
             assert None is not re.match('acs ak:.+', request.headers.get('authorization'))
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
             content_type = request.headers.get('content-type')
             assert request.body.decode('utf-8') == requestBody, 'unexpected body: {}'.format(request.body)
             assert content_type == 'application/x-www-form-urlencoded', 'expected application/x-www-form-urlencoded but received Content-Type: {}'.format(
@@ -749,7 +752,7 @@ class TestClient(unittest.TestCase):
             assert None is not request['headers'].get('x-acs-signature-nonce')
 
             assert None is not re.match('acs ak:.+', request['headers'].get('authorization'))
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
             content_type = request['headers'].get('content-type')
             assert request['data'].decode('utf-8') == requestBody, 'unexpected body: {}'.format(request['data'])
             assert content_type == 'application/x-www-form-urlencoded', 'expected application/x-www-form-urlencoded but received Content-Type: {}'.format(
@@ -922,7 +925,7 @@ class TestClient(unittest.TestCase):
             assert '1.0' == request.headers.get('x-acs-signature-version')
             assert None is not request.headers.get('date')
             assert None is not request.headers.get('x-acs-signature-nonce')
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
             content_type = request.headers.get('content-type')
             assert json.loads(request.body.decode('utf-8')) == json.loads(requestBody), 'unexpected body: {}'.format(request.body)
             assert content_type == 'application/json; charset=utf-8', 'expected application/json but received Content-Type: {}'.format(
@@ -976,7 +979,7 @@ class TestClient(unittest.TestCase):
             assert '1.0' == request['headers'].get('x-acs-signature-version')
             assert None is not request['headers'].get('date')
             assert None is not request['headers'].get('x-acs-signature-nonce')
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
             content_type = request['headers'].get('content-type')
             assert json.loads(request['data'].decode('utf-8')) == json.loads(requestBody), 'unexpected body: {}'.format(request['data'])
             assert content_type == 'application/json; charset=utf-8', 'expected application/json but received Content-Type: {}'.format(
@@ -1047,7 +1050,7 @@ class TestClient(unittest.TestCase):
                 'ACS3-HMAC-SHA256 Credential=ak,SignedHeaders=accept;content-type;extends-key;for-test;global-key;' +
                 'host;x-acs-accesskey-id;x-acs-action;x-acs-content-sha256;x-acs-credentials-provider;x-acs-date;x-acs-security-token;' +
                 'x-acs-signature-nonce;x-acs-version,Signature=.+', request.headers.get('Authorization'))
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
             content_type = request.headers.get('content-type')
             assert request.body.decode('utf-8') == requestBody, 'unexpected body: {}'.format(request.body)
             assert content_type == 'application/x-www-form-urlencoded', 'expected application/x-www-form-urlencoded but received Content-Type: {}'.format(
@@ -1146,7 +1149,7 @@ class TestClient(unittest.TestCase):
                 'ACS3-HMAC-SHA256 Credential=ak,SignedHeaders=accept;content-type;extends-key;for-test;global-key;' +
                 'host;x-acs-accesskey-id;x-acs-action;x-acs-content-sha256;x-acs-credentials-provider;x-acs-date;x-acs-security-token;' +
                 'x-acs-signature-nonce;x-acs-version,Signature=.+', request['headers'].get('Authorization'))
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
             content_type = request['headers'].get('content-type')
             assert request['data'].decode('utf-8') == requestBody, 'unexpected body: {}'.format(request['data'])
             assert content_type == 'application/x-www-form-urlencoded', 'expected application/x-www-form-urlencoded but received Content-Type: {}'.format(
@@ -1257,7 +1260,7 @@ class TestClient(unittest.TestCase):
             assert None is not request.headers.get('x-acs-signature-nonce')
             assert None is not request.headers.get('x-acs-content-sha256')
 
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
             content_type = request.headers.get('content-type')
             assert json.loads(request.body.decode('utf-8')) == json.loads(requestBody), 'unexpected body: {}'.format(request.body)
             assert content_type == 'application/json; charset=utf-8', 'expected application/json but received Content-Type: {}'.format(
@@ -1312,7 +1315,7 @@ class TestClient(unittest.TestCase):
             assert None is not request['headers'].get('x-acs-signature-nonce')
             assert None is not request['headers'].get('x-acs-content-sha256')
 
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
             content_type = request['headers'].get('content-type')
             assert json.loads(request['data'].decode('utf-8')) == json.loads(requestBody), 'unexpected body: {}'.format(request['data'])
             assert content_type == 'application/json; charset=utf-8', 'expected application/json but received Content-Type: {}'.format(
@@ -1384,7 +1387,7 @@ class TestClient(unittest.TestCase):
                 'ACS3-HMAC-SHA256 Credential=ak,SignedHeaders=accept;content-type;extends-key;for-test;global-key;' +
                 'host;x-acs-accesskey-id;x-acs-action;x-acs-content-sha256;x-acs-credentials-provider;x-acs-date;x-acs-security-token;' +
                 'x-acs-signature-nonce;x-acs-version,Signature=.+', request.headers.get('Authorization'))
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
             content_type = request.headers.get('content-type')
             assert request.body.decode('utf-8') == requestBody, 'unexpected body: {}'.format(request.body)
             assert content_type == 'application/x-www-form-urlencoded', 'expected application/x-www-form-urlencoded but received Content-Type: {}'.format(
@@ -1483,7 +1486,7 @@ class TestClient(unittest.TestCase):
                 'ACS3-HMAC-SHA256 Credential=ak,SignedHeaders=accept;content-type;extends-key;for-test;global-key;' +
                 'host;x-acs-accesskey-id;x-acs-action;x-acs-content-sha256;x-acs-credentials-provider;x-acs-date;x-acs-security-token;' +
                 'x-acs-signature-nonce;x-acs-version,Signature=.+', request['headers'].get('Authorization'))
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
             content_type = request['headers'].get('content-type')
             assert request['data'].decode('utf-8') == requestBody, 'unexpected body: {}'.format(request['data'])
             assert content_type == 'application/x-www-form-urlencoded', 'expected application/x-www-form-urlencoded but received Content-Type: {}'.format(
@@ -1594,7 +1597,7 @@ class TestClient(unittest.TestCase):
             assert None is not request.headers.get('x-acs-signature-nonce')
             assert None is not request.headers.get('x-acs-content-sha256')
 
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
             content_type = request.headers.get('content-type')
             assert json.loads(request.body.decode('utf-8')) == json.loads(requestBody), 'unexpected body: {}'.format(request.body)
             assert content_type == 'application/json; charset=utf-8', 'expected application/json but received Content-Type: {}'.format(
@@ -1647,7 +1650,7 @@ class TestClient(unittest.TestCase):
             assert None is not request['headers'].get('x-acs-signature-nonce')
             assert None is not request['headers'].get('x-acs-content-sha256')
 
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
             content_type = request['headers'].get('content-type')
             assert json.loads(request['data'].decode('utf-8')) == json.loads(requestBody), 'unexpected body: {}'.format(request['data'])
             assert content_type == 'application/json; charset=utf-8', 'expected application/json but received Content-Type: {}'.format(
@@ -1713,7 +1716,7 @@ class TestClient(unittest.TestCase):
             assert None is not request.headers.get('x-acs-signature-nonce')
             assert None is not request.headers.get('x-acs-content-sha256')
 
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
             content_type = request.headers.get('content-type')
             assert request.body.decode('utf-8') == requestBody, 'unexpected body: {}'.format(request.body)
             assert content_type == 'application/x-www-form-urlencoded', 'expected application/x-www-form-urlencoded but received Content-Type: {}'.format(
@@ -1827,7 +1830,7 @@ class TestClient(unittest.TestCase):
             assert None is not request['headers'].get('x-acs-signature-nonce')
             assert None is not request['headers'].get('x-acs-content-sha256')
 
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
             content_type = request['headers'].get('content-type')
             assert request['data'].decode('utf-8') == requestBody, 'unexpected body: {}'.format(request['data'])
             assert content_type == 'application/x-www-form-urlencoded', 'expected application/x-www-form-urlencoded but received Content-Type: {}'.format(
@@ -2228,7 +2231,7 @@ class TestClient(unittest.TestCase):
             assert None is not request.headers.get('x-acs-signature-nonce')
             assert None is not request.headers.get('x-acs-content-sha256')
 
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request.headers.get('user-agent'))
             content_type = request.headers.get('content-type')
             assert json.loads(request.body.decode('utf-8')) == json.loads(requestBody), 'unexpected body: {}'.format(request.body)
             assert content_type == 'application/json; charset=utf-8', 'expected application/json but received Content-Type: {}'.format(
@@ -2284,7 +2287,7 @@ class TestClient(unittest.TestCase):
             assert None is not request['headers'].get('x-acs-signature-nonce')
             assert None is not request['headers'].get('x-acs-content-sha256')
 
-            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
+            assert None is not re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config\\.userAgent\\)', request['headers'].get('user-agent'))
             content_type = request['headers'].get('content-type')
             assert request['data'].decode('utf-8') == requestBody, 'unexpected body: {}'.format(request['data'])
             assert content_type == 'application/json; charset=utf-8', 'expected application/json but received Content-Type: {}'.format(
@@ -2618,7 +2621,7 @@ class TestClient(unittest.TestCase):
             endpoint='example.com',
         ))
         self.assertFalse(bare._endpoint_suffix)
-        self.assertTrue(bare._attribute_map_with_endpoint_suffix().key is None)
+        self.assertFalse(bare._attribute_map_with_endpoint_suffix().key.get('endpointSuffix'))
 
     def test_ipv4_only_runtime(self):
         captured = []
@@ -2698,7 +2701,7 @@ class TestClient(unittest.TestCase):
         config.signature_algorithm = 'v2'
         config.endpoint = 'test.aliyuncs.com'
         OpenApiClient(config).call_api(params, self.create_open_api_request(), self.create_runtime_options())
-        self.assertIsNotNone(re.match('AlibabaCloud.+TeaDSL/2 acua/0.5.0 \\((?=[^)]*d=openapi-core@0\\.4\\.9)[^)]*\\) acuc/0\\.1 \\(config.userAgent\\)', seen['user-agent']))
+        self.assertIsNotNone(re.match('AlibabaCloud.+TeaDSL/2 acua/1.0.0 \\((?=[^)]*d=openapi-core@' + CORE_VERSION_PATTERN + ')[^)]*\\) acuc/0\\.1 \\(config.userAgent\\)', seen['user-agent']))
 
         config = self.create_config()
         config.protocol = 'HTTP'
