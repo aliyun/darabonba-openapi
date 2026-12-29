@@ -21,6 +21,28 @@ import com.aliyun.teaopenapi.models.Params;
 public class Client {
 
     private final static InterceptorChain interceptorChain = InterceptorChain.create();
+    private final static ThreadLocal<FinalUserAgentRequest> finalUserAgentRequest = new ThreadLocal<FinalUserAgentRequest>();
+    private final static java.util.List<RequestInterceptor> requestInterceptors =
+            new java.util.concurrent.CopyOnWriteArrayList<RequestInterceptor>();
+    private final static RequestInterceptor finalUserAgentInterceptor = new RequestInterceptor() {
+        @Override
+        public TeaRequest modifyRequest(com.aliyun.tea.interceptor.InterceptorContext context,
+                com.aliyun.tea.utils.AttributeMap attributes) {
+            for (RequestInterceptor interceptor : requestInterceptors) {
+                context.setTeaRequest(interceptor.modifyRequest(context, attributes));
+            }
+            FinalUserAgentRequest request = finalUserAgentRequest.get();
+            if (request != null) {
+                // Tea 1.4.3 passes the returned request to subsequent interceptors, but
+                // sends the original object. Calibrate only the request Tea will send.
+                request.calibrateEndpoint();
+            }
+            return context.teaRequest();
+        }
+    };
+    static {
+        interceptorChain.addRequestInterceptor(finalUserAgentInterceptor);
+    }
 
     public String _endpoint;
     public String _regionId;
@@ -89,6 +111,13 @@ public class Client {
                 new TeaPair("code", "ParameterMissing"),
                 new TeaPair("message", "'config' can not be unset")
             ));
+        }
+
+        this._attributeMap = new com.aliyun.gateway.spi.models.AttributeMap();
+        this._attributeMap.key = new java.util.HashMap<String, String>();
+        if (this.getClass() == Client.class) {
+            this._attributeMap.key.put("productVersion", "n");
+            this._attributeMap.key.put("endpointSource", com.aliyun.teautil.Common.empty(config.endpoint) ? "u" : "p");
         }
 
         if (!com.aliyun.teautil.Common.empty(config.accessKeyId) && !com.aliyun.teautil.Common.empty(config.accessKeySecret)) {
@@ -259,12 +288,13 @@ public class Client {
                     extendsQueries,
                     request.query
                 );
+                String requestEndpoint = this.endpointForRequest(request);
                 java.util.Map<String, String> headers = this.getRpcHeaders();
                 if (com.aliyun.teautil.Common.isUnset(headers)) {
                     // endpoint is setted in product client
                     request_.headers = TeaConverter.merge(String.class,
                         TeaConverter.buildMap(
-                            new TeaPair("host", this.endpointForRequest(request)),
+                            new TeaPair("host", requestEndpoint),
                             new TeaPair("x-acs-version", version),
                             new TeaPair("x-acs-action", action)
                         ),
@@ -275,7 +305,7 @@ public class Client {
                 } else {
                     request_.headers = TeaConverter.merge(String.class,
                         TeaConverter.buildMap(
-                            new TeaPair("host", this.endpointForRequest(request)),
+                            new TeaPair("host", requestEndpoint),
                             new TeaPair("x-acs-version", version),
                             new TeaPair("x-acs-action", action)
                         ),
@@ -353,9 +383,9 @@ public class Client {
 
                 }
 
-                this.applyUserAgent(request_.headers, this.resolveLegacyUserAgent(), this._userAgent, this._disableSdkUserAgentInsights, "n", this.credentialTypeForAuthType(request_.headers, authType, uaCredentialType), uaCredentialPath);
+                this.applyUserAgentForRequest(request_.headers, request, requestEndpoint, "n", this.credentialTypeForAuthType(request_.headers, authType, uaCredentialType), uaCredentialPath);
                 _lastRequest = request_;
-                TeaResponse response_ = Tea.doAction(request_, runtime_, interceptorChain);
+                TeaResponse response_ = this.doActionWithUserAgent(request_, request, runtime_, requestEndpoint);
 
                 Boolean returnErrorResponse = _returnErrorResponse;
                 if (!com.aliyun.teautil.Common.isUnset(runtime.returnErrorResponse)) {
@@ -531,10 +561,11 @@ public class Client {
 
                 }
 
+                String requestEndpoint = this.endpointForRequest(request);
                 request_.headers = TeaConverter.merge(String.class,
                     TeaConverter.buildMap(
                         new TeaPair("date", com.aliyun.teautil.Common.getDateUTCString()),
-                        new TeaPair("host", this.endpointForRequest(request)),
+                        new TeaPair("host", requestEndpoint),
                         new TeaPair("accept", "application/json"),
                         new TeaPair("x-acs-signature-nonce", com.aliyun.teautil.Common.getNonce()),
                         new TeaPair("x-acs-signature-method", "HMAC-SHA1"),
@@ -612,9 +643,9 @@ public class Client {
 
                 }
 
-                this.applyUserAgent(request_.headers, this.resolveLegacyUserAgent(), this._userAgent, this._disableSdkUserAgentInsights, "n", this.credentialTypeForAuthType(request_.headers, authType, uaCredentialType), uaCredentialPath);
+                this.applyUserAgentForRequest(request_.headers, request, requestEndpoint, "n", this.credentialTypeForAuthType(request_.headers, authType, uaCredentialType), uaCredentialPath);
                 _lastRequest = request_;
-                TeaResponse response_ = Tea.doAction(request_, runtime_, interceptorChain);
+                TeaResponse response_ = this.doActionWithUserAgent(request_, request, runtime_, requestEndpoint);
 
                 if (com.aliyun.teautil.Common.equalNumber(response_.statusCode, 204)) {
                     return TeaConverter.buildMap(
@@ -802,10 +833,11 @@ public class Client {
 
                 }
 
+                String requestEndpoint = this.endpointForRequest(request);
                 request_.headers = TeaConverter.merge(String.class,
                     TeaConverter.buildMap(
                         new TeaPair("date", com.aliyun.teautil.Common.getDateUTCString()),
-                        new TeaPair("host", this.endpointForRequest(request)),
+                        new TeaPair("host", requestEndpoint),
                         new TeaPair("accept", "application/json"),
                         new TeaPair("x-acs-signature-nonce", com.aliyun.teautil.Common.getNonce()),
                         new TeaPair("x-acs-signature-method", "HMAC-SHA1"),
@@ -884,9 +916,9 @@ public class Client {
 
                 }
 
-                this.applyUserAgent(request_.headers, this.resolveLegacyUserAgent(), this._userAgent, this._disableSdkUserAgentInsights, "n", this.credentialTypeForAuthType(request_.headers, authType, uaCredentialType), uaCredentialPath);
+                this.applyUserAgentForRequest(request_.headers, request, requestEndpoint, "n", this.credentialTypeForAuthType(request_.headers, authType, uaCredentialType), uaCredentialPath);
                 _lastRequest = request_;
-                TeaResponse response_ = Tea.doAction(request_, runtime_, interceptorChain);
+                TeaResponse response_ = this.doActionWithUserAgent(request_, request, runtime_, requestEndpoint);
 
                 if (com.aliyun.teautil.Common.equalNumber(response_.statusCode, 204)) {
                     return TeaConverter.buildMap(
@@ -1076,10 +1108,11 @@ public class Client {
                     extendsQueries,
                     request.query
                 );
+                String requestEndpoint = this.endpointForRequest(request);
                 // endpoint is setted in product client
                 request_.headers = TeaConverter.merge(String.class,
                     TeaConverter.buildMap(
-                        new TeaPair("host", this.endpointForRequest(request)),
+                        new TeaPair("host", requestEndpoint),
                         new TeaPair("x-acs-version", params.version),
                         new TeaPair("x-acs-action", params.action),
                             new TeaPair("x-acs-date", com.aliyun.openapiutil.Client.getTimestamp()),
@@ -1186,9 +1219,9 @@ public class Client {
 
                 }
 
-                this.applyUserAgent(request_.headers, this.resolveLegacyUserAgent(), this._userAgent, this._disableSdkUserAgentInsights, "n", this.credentialTypeForAuthType(request_.headers, params.authType, uaCredentialType), uaCredentialPath);
+                this.applyUserAgentForRequest(request_.headers, request, requestEndpoint, "n", this.credentialTypeForAuthType(request_.headers, params.authType, uaCredentialType), uaCredentialPath);
                 _lastRequest = request_;
-                TeaResponse response_ = Tea.doAction(request_, runtime_, interceptorChain);
+                TeaResponse response_ = this.doActionWithUserAgent(request_, request, runtime_, requestEndpoint);
 
                 Boolean returnErrorResponse = _returnErrorResponse;
                 if (!com.aliyun.teautil.Common.isUnset(runtime.returnErrorResponse)) {
@@ -1393,7 +1426,17 @@ public class Client {
                     uaCredentialType = credentialModel.type;
                     signingCredential = new FrozenCredential(credentialModel);
                 }
-                this.applyUserAgent(mergedHeaders, this.resolveLegacyUserAgent(), this._userAgent, this._disableSdkUserAgentInsights, "n", this.credentialTypeForAuthType(mergedHeaders, params.authType, uaCredentialType), uaCredentialPath);
+                // Both SPI hooks retain the established view of the prepared UA.
+                // The final Host is verified after modifyRequest without re-running
+                // credentials, endpoint resolution, or the signing hook.
+                java.util.Map<String, String> userAgentMetadata = this.userAgentMetadata(request);
+                String requestEndpoint = this.endpointForRequest(request);
+                userAgentMetadata.put("ep", this.initialEndpointSource(request, requestEndpoint, userAgentMetadata.get("ep")));
+                this.applyUserAgentWithMetadata(mergedHeaders, this.resolveLegacyUserAgent(),
+                        this._userAgent, this._disableSdkUserAgentInsights, "n",
+                        this.credentialTypeForAuthType(mergedHeaders, params.authType, uaCredentialType),
+                        uaCredentialPath, userAgentMetadata.get("ep"), userAgentMetadata.get("pv"));
+                String preparedUserAgent = mergedHeaders.get("user-agent");
                 com.aliyun.gateway.spi.models.InterceptorContext.InterceptorContextRequest requestContext = com.aliyun.gateway.spi.models.InterceptorContext.InterceptorContextRequest.build(TeaConverter.buildMap(
                     new TeaPair("headers", mergedHeaders),
                     new TeaPair("query", TeaConverter.merge(String.class,
@@ -1423,7 +1466,7 @@ public class Client {
                 ));
                 com.aliyun.gateway.spi.models.InterceptorContext.InterceptorContextConfiguration configurationContext = com.aliyun.gateway.spi.models.InterceptorContext.InterceptorContextConfiguration.build(TeaConverter.buildMap(
                     new TeaPair("regionId", _regionId),
-                    new TeaPair("endpoint", this.endpointForRequest(request)),
+                    new TeaPair("endpoint", requestEndpoint),
                     new TeaPair("endpointRule", _endpointRule),
                     new TeaPair("endpointMap", _endpointMap),
                     new TeaPair("endpointType", _endpointType),
@@ -1433,35 +1476,52 @@ public class Client {
                 com.aliyun.gateway.spi.models.InterceptorContext interceptorContext = new com.aliyun.gateway.spi.models.InterceptorContext();
                 interceptorContext.request = requestContext;
                 interceptorContext.configuration = configurationContext;
-                com.aliyun.gateway.spi.models.AttributeMap attributeMap = _attributeMap;
-                if (com.aliyun.teautil.Common.isUnset(attributeMap)) {
-                    attributeMap = new com.aliyun.gateway.spi.models.AttributeMap();
+                com.aliyun.gateway.spi.models.AttributeMap sharedAttributeMap = _attributeMap;
+                if (sharedAttributeMap == null) {
+                    sharedAttributeMap = new com.aliyun.gateway.spi.models.AttributeMap();
+                    _attributeMap = sharedAttributeMap;
                 }
+                com.aliyun.gateway.spi.models.AttributeMap beforeAttributeMap = copyAttributeMap(sharedAttributeMap);
+                com.aliyun.gateway.spi.models.AttributeMap attributeMap = copyAttributeMap(beforeAttributeMap);
+                try {
                 String callerSuffix = null;
                 if (!com.aliyun.teautil.Common.isUnset(attributeMap.key)) {
                     callerSuffix = attributeMap.key.get("endpointSuffix");
                 }
                 if ((callerSuffix == null || callerSuffix.trim().isEmpty()) && !com.aliyun.teautil.Common.empty(this._endpointSuffix)) {
-                    com.aliyun.gateway.spi.models.AttributeMap copied = new com.aliyun.gateway.spi.models.AttributeMap();
-                    if (!com.aliyun.teautil.Common.isUnset(attributeMap.attributes)) {
-                        java.util.Map<String, Object> copiedAttributes = new java.util.HashMap<String, Object>();
-                        for (java.util.Map.Entry<String, ?> entry : attributeMap.attributes.entrySet()) {
-                            copiedAttributes.put(entry.getKey(), entry.getValue());
-                        }
-                        copied.attributes = copiedAttributes;
-                    }
-                    copied.key = new java.util.HashMap<String, String>();
-                    if (!com.aliyun.teautil.Common.isUnset(attributeMap.key)) {
-                        copied.key.putAll(attributeMap.key);
-                    }
-                    copied.key.put("endpointSuffix", this._endpointSuffix);
-                    attributeMap = copied;
+                    attributeMap = copyAttributeMap(attributeMap);
+                    attributeMap.key.put("endpointSuffix", this._endpointSuffix);
+                    beforeAttributeMap.key.put("endpointSuffix", this._endpointSuffix);
+                }
+                if (attributeMap.key == null) {
+                    attributeMap.key = new java.util.HashMap<String, String>();
                 }
 
+                boolean userAgentInsightsEnabled = !Boolean.TRUE.equals(this._disableSdkUserAgentInsights);
+                String spiEndpointSource = userAgentMetadata.get("ep");
+                if (userAgentInsightsEnabled) {
+                    attributeMap.key.put("endpointSource", spiEndpointSource);
+                }
                 // 1. spi.modifyConfiguration(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
                 _spi.modifyConfiguration(interceptorContext, attributeMap);
+                mergeAttributeMap(sharedAttributeMap, beforeAttributeMap, attributeMap);
+                beforeAttributeMap = copyAttributeMap(attributeMap);
                 // 2. spi.modifyRequest(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
                 _spi.modifyRequest(interceptorContext, attributeMap);
+                mergeAttributeMap(sharedAttributeMap, beforeAttributeMap, attributeMap);
+                beforeAttributeMap = copyAttributeMap(attributeMap);
+                spiEndpointSource = attributeMap.key == null ? userAgentMetadata.get("ep")
+                        : attributeMap.key.get("endpointSource");
+                if (spiEndpointSource == null) {
+                    spiEndpointSource = userAgentMetadata.get("ep");
+                }
+                String finalHost = headerValue(interceptorContext.request.headers, "host");
+                String finalEndpointSource = executeEndpointSource(request, requestEndpoint,
+                        userAgentMetadata.get("ep"), interceptorContext.configuration.endpoint,
+                        spiEndpointSource, finalHost);
+                if (userAgentInsightsEnabled) {
+                    updatePreparedUserAgentEndpoint(interceptorContext.request, preparedUserAgent, finalEndpointSource);
+                }
                 request_.protocol = interceptorContext.request.protocol;
                 request_.method = interceptorContext.request.method;
                 request_.pathname = interceptorContext.request.pathname;
@@ -1469,7 +1529,21 @@ public class Client {
                 request_.body = interceptorContext.request.stream;
                 request_.headers = interceptorContext.request.headers;
                 _lastRequest = request_;
-                TeaResponse response_ = Tea.doAction(request_, runtime_, interceptorChain);
+                FinalUserAgentRequest previousUserAgentRequest = finalUserAgentRequest.get();
+                finalUserAgentRequest.set(userAgentInsightsEnabled ? new FinalUserAgentRequest(this, request_,
+                        request, runtime_, requestEndpoint, userAgentMetadata.get("ep"),
+                        interceptorContext.configuration.endpoint, spiEndpointSource, preparedUserAgent,
+                        finalEndpointSource) : null);
+                TeaResponse response_;
+                try {
+                    response_ = Tea.doAction(request_, runtime_, interceptorChain);
+                } finally {
+                    if (previousUserAgentRequest == null) {
+                        finalUserAgentRequest.remove();
+                    } else {
+                        finalUserAgentRequest.set(previousUserAgentRequest);
+                    }
+                }
 
                 com.aliyun.gateway.spi.models.InterceptorContext.InterceptorContextResponse responseContext = com.aliyun.gateway.spi.models.InterceptorContext.InterceptorContextResponse.build(TeaConverter.buildMap(
                     new TeaPair("statusCode", response_.statusCode),
@@ -1479,11 +1553,16 @@ public class Client {
                 interceptorContext.response = responseContext;
                 // 3. spi.modifyResponse(context: SPI.InterceptorContext, attributeMap: SPI.AttributeMap);
                 _spi.modifyResponse(interceptorContext, attributeMap);
+                mergeAttributeMap(sharedAttributeMap, beforeAttributeMap, attributeMap);
+                beforeAttributeMap = copyAttributeMap(attributeMap);
                 return TeaConverter.buildMap(
                     new TeaPair("headers", interceptorContext.response.headers),
                     new TeaPair("statusCode", interceptorContext.response.statusCode),
                     new TeaPair("body", interceptorContext.response.deserializedBody)
                 );
+                } finally {
+                    mergeAttributeMap(sharedAttributeMap, beforeAttributeMap, attributeMap);
+                }
             } catch (Exception e) {
                 if (Tea.isRetryable(e)) {
                     _lastException = e;
@@ -1496,12 +1575,34 @@ public class Client {
         throw retriesExhausted(_lastRequest, _lastException);
     }
 
+    private TeaResponse doActionWithUserAgent(TeaRequest teaRequest, OpenApiRequest openApiRequest,
+            java.util.Map<String, Object> runtime, String requestEndpoint) throws Exception {
+        java.util.Map<String, String> metadata = this.userAgentMetadata(openApiRequest);
+        String initialSource = this.initialEndpointSource(openApiRequest, requestEndpoint, metadata.get("ep"));
+        String preparedUserAgent = headerValue(teaRequest.headers, "user-agent");
+        String endpointSource = this.executeEndpointSource(openApiRequest, requestEndpoint, initialSource,
+                requestEndpoint, initialSource, headerValue(teaRequest.headers, "host"));
+        FinalUserAgentRequest previous = finalUserAgentRequest.get();
+        finalUserAgentRequest.set(preparedUserAgent == null || Boolean.TRUE.equals(this._disableSdkUserAgentInsights)
+                ? null : new FinalUserAgentRequest(this, teaRequest, openApiRequest, runtime, requestEndpoint,
+                initialSource, requestEndpoint, initialSource, preparedUserAgent, endpointSource));
+        try {
+            return Tea.doAction(teaRequest, runtime, interceptorChain);
+        } finally {
+            if (previous == null) {
+                finalUserAgentRequest.remove();
+            } else {
+                finalUserAgentRequest.set(previous);
+            }
+        }
+    }
+
     public void addRuntimeOptionsInterceptor(RuntimeOptionsInterceptor interceptor) {
         interceptorChain.addRuntimeOptionsInterceptor(interceptor);
     }
 
     public void addRequestInterceptor(RequestInterceptor interceptor) {
-        interceptorChain.addRequestInterceptor(interceptor);
+        requestInterceptors.add(interceptor);
     }
 
     public void addResponseInterceptor(ResponseInterceptor interceptor) {
@@ -1636,7 +1737,9 @@ public class Client {
                     new TeaPair("content-type", "multipart/form-data; boundary=" + boundary + "")
                 );
                 request_.body = com.aliyun.fileform.Client.toFileForm(form, boundary);
-                this.applyUserAgent(request_.headers, this.resolveLegacyUserAgent(), this._userAgent, this._disableSdkUserAgentInsights, "n", (String) null);
+                java.util.Map<String, String> userAgentMetadata = this.userAgentMetadata(new OpenApiRequest());
+                this.applyUserAgentWithMetadata(request_.headers, this.resolveLegacyUserAgent(), this._userAgent,
+                        this._disableSdkUserAgentInsights, "n", null, null, "p", userAgentMetadata.get("pv"));
                 _lastRequest = request_;
                 TeaResponse response_ = Tea.doAction(request_, runtime_, interceptorChain);
 
@@ -1674,6 +1777,332 @@ public class Client {
         throw new TeaUnretryableException(_lastRequest, _lastException);
     }
 
+    private static void restoreEndpointSource(java.util.Map<String, String> key, String endpointSource) {
+        key.put("endpointSource", endpointSource);
+    }
+
+    private static void mergeAttributeMap(
+            com.aliyun.gateway.spi.models.AttributeMap shared,
+            com.aliyun.gateway.spi.models.AttributeMap before,
+            com.aliyun.gateway.spi.models.AttributeMap request) {
+        synchronized (shared) {
+            java.util.Map<String, String> beforeKey = before.key == null
+                    ? java.util.Collections.<String, String>emptyMap() : before.key;
+            java.util.Map<String, String> requestKey = request.key == null
+                    ? java.util.Collections.<String, String>emptyMap() : request.key;
+            java.util.Map<String, String> mergedKey = shared.key == null
+                    ? new java.util.HashMap<String, String>() : new java.util.HashMap<String, String>(shared.key);
+            for (String name : beforeKey.keySet()) {
+                if (!"endpointSource".equals(name) && !requestKey.containsKey(name)) {
+                    mergedKey.remove(name);
+                }
+            }
+            for (java.util.Map.Entry<String, String> entry : requestKey.entrySet()) {
+                if (!"endpointSource".equals(entry.getKey())
+                        && (!beforeKey.containsKey(entry.getKey())
+                        || !java.util.Objects.equals(entry.getValue(), beforeKey.get(entry.getKey())))) {
+                    mergedKey.put(entry.getKey(), entry.getValue());
+                }
+            }
+            if (!java.util.Objects.equals(shared.key, mergedKey)) {
+                if (shared.key == null) {
+                    shared.key = mergedKey;
+                } else {
+                    try {
+                        for (String name : beforeKey.keySet()) {
+                            if (!"endpointSource".equals(name) && !requestKey.containsKey(name)) {
+                                shared.key.remove(name);
+                            }
+                        }
+                        for (java.util.Map.Entry<String, String> entry : requestKey.entrySet()) {
+                            if (!"endpointSource".equals(entry.getKey())
+                                    && (!beforeKey.containsKey(entry.getKey())
+                                    || !java.util.Objects.equals(entry.getValue(), beforeKey.get(entry.getKey())))) {
+                                shared.key.put(entry.getKey(), entry.getValue());
+                            }
+                        }
+                    } catch (UnsupportedOperationException | NullPointerException error) {
+                        shared.key = mergedKey;
+                    }
+                }
+            }
+
+            java.util.Map<String, ?> beforeAttributes = before.attributes == null
+                    ? java.util.Collections.<String, Object>emptyMap() : before.attributes;
+            java.util.Map<String, ?> requestAttributes = request.attributes == null
+                    ? java.util.Collections.<String, Object>emptyMap() : request.attributes;
+            java.util.Map<String, Object> mergedAttributes = shared.attributes == null
+                    ? new java.util.HashMap<String, Object>() : new java.util.HashMap<String, Object>(shared.attributes);
+            for (String name : beforeAttributes.keySet()) {
+                if (!requestAttributes.containsKey(name)) {
+                    mergedAttributes.remove(name);
+                }
+            }
+            for (java.util.Map.Entry<String, ?> entry : requestAttributes.entrySet()) {
+                if (!beforeAttributes.containsKey(entry.getKey())
+                        || !java.util.Objects.equals(entry.getValue(), beforeAttributes.get(entry.getKey()))) {
+                    mergedAttributes.put(entry.getKey(), entry.getValue());
+                }
+            }
+            if (!java.util.Objects.equals(shared.attributes, mergedAttributes)) {
+                if (shared.attributes == null) {
+                    shared.attributes = mergedAttributes;
+                } else {
+                    java.util.Map<String, Object> sharedAttributes =
+                            (java.util.Map<String, Object>) shared.attributes;
+                    try {
+                        for (String name : beforeAttributes.keySet()) {
+                            if (!requestAttributes.containsKey(name)) {
+                                sharedAttributes.remove(name);
+                            }
+                        }
+                        for (java.util.Map.Entry<String, ?> entry : requestAttributes.entrySet()) {
+                            if (!beforeAttributes.containsKey(entry.getKey())
+                                    || !java.util.Objects.equals(entry.getValue(), beforeAttributes.get(entry.getKey()))) {
+                                sharedAttributes.put(entry.getKey(), entry.getValue());
+                            }
+                        }
+                    } catch (UnsupportedOperationException | NullPointerException error) {
+                        shared.attributes = mergedAttributes;
+                    }
+                }
+            }
+        }
+    }
+
+    private static com.aliyun.gateway.spi.models.AttributeMap copyAttributeMap(
+            com.aliyun.gateway.spi.models.AttributeMap original) {
+        com.aliyun.gateway.spi.models.AttributeMap copied = new com.aliyun.gateway.spi.models.AttributeMap();
+        synchronized (original) {
+            copied.key = new java.util.HashMap<String, String>();
+            if (original.key != null) {
+                copied.key.putAll(original.key);
+            }
+            if (original.attributes != null) {
+                java.util.Map<String, Object> attributes = new java.util.HashMap<String, Object>();
+                for (java.util.Map.Entry<String, ?> entry : original.attributes.entrySet()) {
+                    attributes.put(entry.getKey(), entry.getValue());
+                }
+                copied.attributes = attributes;
+            }
+        }
+        return copied;
+    }
+
+    private static String headerValue(java.util.Map<String, String> headers, String name) {
+        if (headers == null) {
+            return null;
+        }
+        for (java.util.Map.Entry<String, String> entry : headers.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(name)) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
+    private boolean hasLocalEndpointResolver() {
+        if (!com.aliyun.teautil.Common.empty(_endpointRule) || !com.aliyun.teautil.Common.empty(_productId)) {
+            return true;
+        }
+        return _endpointMap != null && !com.aliyun.teautil.Common.empty(_endpointMap.get(_regionId));
+    }
+
+    private String executeEndpointSource(OpenApiRequest request, String requestEndpoint,
+            String initialSource, String configuredEndpoint, String spiSource, String finalHost) {
+        if (com.aliyun.teautil.Common.empty(finalHost)) {
+            return "u";
+        }
+        if (spiSource == null) {
+            spiSource = initialSource;
+        }
+        boolean hasOverride = !com.aliyun.teautil.Common.empty(request.endpointOverride);
+        if (hasOverride && java.util.Objects.equals(finalHost, request.endpointOverride)) {
+            return "p";
+        }
+        boolean adoptedConfiguration = java.util.Objects.equals(finalHost, configuredEndpoint);
+        if (!adoptedConfiguration) {
+            return "u";
+        }
+        boolean sourceChanged = !java.util.Objects.equals(initialSource, spiSource);
+        boolean configurationChanged = !java.util.Objects.equals(configuredEndpoint, requestEndpoint);
+        if (sourceChanged && isUserAgentEndpointSource(spiSource)) {
+            return spiSource;
+        }
+        if (configurationChanged) {
+            if (com.aliyun.teautil.Common.empty(requestEndpoint) && this.hasLocalEndpointResolver()
+                    && "u".equals(initialSource) && "u".equals(spiSource)) {
+                return "l";
+            }
+            return "u";
+        }
+        if (hasOverride) {
+            return "u";
+        }
+        if (isUserAgentEndpointSource(spiSource)) {
+            return spiSource;
+        }
+        if (java.util.Objects.equals(finalHost, requestEndpoint)) {
+            return isUserAgentEndpointSource(initialSource) ? initialSource : "u";
+        }
+        return "u";
+    }
+
+    private static final class FinalUserAgentRequest {
+        private final Client client;
+        private final TeaRequest teaRequest;
+        private final OpenApiRequest openApiRequest;
+        private final java.util.Map<String, Object> runtime;
+        private final String requestEndpoint;
+        private final String initialSource;
+        private final String configuredEndpoint;
+        private final String spiSource;
+        private String preparedUserAgent;
+
+        FinalUserAgentRequest(Client client, TeaRequest teaRequest, OpenApiRequest openApiRequest,
+                java.util.Map<String, Object> runtime, String requestEndpoint, String initialSource,
+                String configuredEndpoint, String spiSource, String preparedUserAgent, String endpointSource) {
+            this.client = client;
+            this.teaRequest = teaRequest;
+            this.openApiRequest = openApiRequest;
+            this.runtime = runtime;
+            this.requestEndpoint = requestEndpoint;
+            this.initialSource = initialSource;
+            this.configuredEndpoint = configuredEndpoint;
+            this.spiSource = spiSource;
+            this.preparedUserAgent = USER_AGENT_ENDPOINT_FIELD.matcher(preparedUserAgent)
+                    .replaceFirst("$1ep=" + endpointSource);
+        }
+
+        void calibrateEndpoint() {
+            Object domain = runtime.get("domain");
+            String finalHost = domain == null || com.aliyun.teautil.Common.empty(String.valueOf(domain))
+                    ? (teaRequest.headers == null ? null : teaRequest.headers.get("host")) : String.valueOf(domain);
+            if (teaRequest.port != null) {
+                finalHost = finalHost + ":" + teaRequest.port;
+            }
+            String endpointSource = client.executeEndpointSource(openApiRequest, requestEndpoint,
+                    initialSource, configuredEndpoint, spiSource, finalHost);
+            String updated = updatePreparedUserAgentEndpoint(teaRequest, preparedUserAgent, endpointSource);
+            if (updated != null) {
+                preparedUserAgent = updated;
+            }
+        }
+    }
+
+    private static final java.util.regex.Pattern USER_AGENT_ENDPOINT_FIELD = java.util.regex.Pattern.compile(
+            "(acua/1\\.0\\.0 \\([^)]*?[;(])ep=[plsu](?=[;)])");
+
+    /** Update only our own prepared segment; never overwrite a SPI-supplied UA. */
+    private static String updatePreparedUserAgentHeaders(
+            com.aliyun.gateway.spi.models.InterceptorContext.InterceptorContextRequest request,
+            String preparedUserAgent, String endpointSource) {
+        if (request == null || request.headers == null || preparedUserAgent == null
+                || !isUserAgentEndpointSource(endpointSource)) {
+            return null;
+        }
+        String preparedKey = null;
+        for (java.util.Map.Entry<String, String> entry : request.headers.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase("user-agent")
+                    && java.util.Objects.equals(entry.getValue(), preparedUserAgent)) {
+                if (preparedKey != null) {
+                    return null;
+                }
+                preparedKey = entry.getKey();
+            }
+        }
+        if (preparedKey == null) {
+            return null;
+        }
+        String updated = USER_AGENT_ENDPOINT_FIELD.matcher(preparedUserAgent)
+                .replaceFirst("$1ep=" + endpointSource);
+        if (updated.equals(preparedUserAgent)) {
+            return preparedUserAgent;
+        }
+        java.util.Map<String, String> updatedHeaders = new java.util.HashMap<String, String>(request.headers);
+        updatedHeaders.put(preparedKey, updated);
+        request.headers = updatedHeaders;
+        if (java.util.Objects.equals(request.userAgent, preparedUserAgent)) {
+            request.userAgent = updated;
+        }
+        return updated;
+    }
+
+    private static void updatePreparedUserAgentEndpoint(
+            com.aliyun.gateway.spi.models.InterceptorContext.InterceptorContextRequest request,
+            String preparedUserAgent, String endpointSource) {
+        updatePreparedUserAgentHeaders(request, preparedUserAgent, endpointSource);
+    }
+
+    private static String updatePreparedUserAgentEndpoint(TeaRequest request,
+            String preparedUserAgent, String endpointSource) {
+        if (request == null) {
+            return null;
+        }
+        com.aliyun.gateway.spi.models.InterceptorContext.InterceptorContextRequest context =
+                new com.aliyun.gateway.spi.models.InterceptorContext.InterceptorContextRequest();
+        context.headers = request.headers;
+        context.userAgent = preparedUserAgent;
+        String updated = updatePreparedUserAgentHeaders(context, preparedUserAgent, endpointSource);
+        if (updated != null) {
+            request.headers = context.headers;
+        }
+        return updated;
+    }
+
+    private static boolean isUserAgentEndpointSource(String source) {
+        return "p".equals(source) || "l".equals(source) || "s".equals(source) || "u".equals(source);
+    }
+
+    private String initialEndpointSource(OpenApiRequest request, String requestEndpoint, String source) {
+        String configured = com.aliyun.teautil.Common.empty(request.endpointOverride)
+                ? this._endpoint : request.endpointOverride;
+        if ("p".equals(source) && !java.util.Objects.equals(configured, requestEndpoint)) {
+            return "u";
+        }
+        return source;
+    }
+
+    /** Resolve only metadata already confirmed by the generated client or this request. */
+    private java.util.Map<String, String> userAgentMetadata(OpenApiRequest request) {
+        java.util.Map<String, String> metadata = new java.util.HashMap<String, String>();
+        String endpointSource = null;
+        String productVersion = null;
+        com.aliyun.gateway.spi.models.AttributeMap attributes = this._attributeMap;
+        if (attributes != null) {
+            synchronized (attributes) {
+                if (attributes.key != null) {
+                    endpointSource = attributes.key.get("endpointSource");
+                    productVersion = attributes.key.get("productVersion");
+                }
+            }
+        }
+        boolean initialSource = "p".equals(endpointSource) || "l".equals(endpointSource)
+                || "s".equals(endpointSource) || "u".equals(endpointSource);
+        metadata.put("clientEndpointSource", initialSource ? endpointSource : "u");
+        if (!com.aliyun.teautil.Common.empty(request.endpointOverride)) {
+            metadata.put("ep", "p");
+        } else {
+            metadata.put("ep", metadata.get("clientEndpointSource"));
+        }
+        if (!com.aliyun.teautil.Common.empty(productVersion)) {
+            metadata.put("pv", productVersion);
+        }
+        return metadata;
+    }
+
+    private void applyUserAgentForRequest(java.util.Map<String, String> headers, OpenApiRequest request,
+            String requestEndpoint, String asyncCall, String credentialType, String credentialPath) throws Exception {
+        java.util.Map<String, String> metadata = this.userAgentMetadata(request);
+        String initialSource = this.initialEndpointSource(request, requestEndpoint, metadata.get("ep"));
+        String finalHost = headerValue(headers, "host");
+        metadata.put("ep", this.executeEndpointSource(request, requestEndpoint, initialSource,
+                requestEndpoint, initialSource, finalHost));
+        this.applyUserAgentWithMetadata(headers, this.resolveLegacyUserAgent(), this._userAgent,
+                this._disableSdkUserAgentInsights, asyncCall, credentialType, credentialPath,
+                metadata.get("ep"), metadata.get("pv"));
+    }
+
     private String resolveLegacyUserAgent() throws Exception {
         boolean disabled = Boolean.TRUE.equals(this._disableSdkUserAgentInsights);
         String legacy = this.getUserAgent();
@@ -1685,14 +2114,31 @@ public class Client {
 
     static final String ACUA_PREFIX = "acua/0.5.0";
 
+    static final String ACUA_PHASE2_PREFIX = "acua/1.0.0";
+
     static final String ACUC_PREFIX = "acuc/0.1";
 
     private String assembleUserAgentValue(String userAgent, String asyncCall, String credentialType,
             String credentialPathSnapshot) {
-        StringBuilder sb = new StringBuilder(com.aliyun.teautil.Common.getUserAgent(null));
+        return buildUserAgentValue(userAgent, ACUA_PREFIX,
+                officialUserAgentFields(asyncCall, credentialType, null, credentialPathSnapshot));
+    }
+
+    private String assembleUserAgentValueWithMetadata(String userAgent, String asyncCall, String credentialType,
+            String credentialPathSnapshot, String endpointSource, String productVersion) {
         java.util.Map<String, String> officialFields = officialUserAgentFields(asyncCall, credentialType, null, credentialPathSnapshot);
+        officialFields.put("ep", isUserAgentEndpointSource(endpointSource) ? endpointSource : "u");
+        if (!com.aliyun.teautil.Common.empty(productVersion)) {
+            officialFields.put("pv", productVersion);
+        }
+        return buildUserAgentValue(userAgent, ACUA_PHASE2_PREFIX, officialFields);
+    }
+
+    private static String buildUserAgentValue(String userAgent, String prefix,
+            java.util.Map<String, String> officialFields) {
+        StringBuilder sb = new StringBuilder(com.aliyun.teautil.Common.getUserAgent(null));
         String fields = formatUserAgentFields(officialFields);
-        sb.append(" ").append(ACUA_PREFIX).append(" (").append(fields).append(")");
+        sb.append(" ").append(prefix).append(" (").append(fields).append(")");
         if (userAgent != null && !userAgent.isEmpty() && isValidUserAgentText(userAgent)) {
             sb.append(" ").append(ACUC_PREFIX).append(" (").append(encodeUserAgentCaller(userAgent)).append(")");
         }
@@ -1711,6 +2157,13 @@ public class Client {
 
     private void applyUserAgent(java.util.Map<String, String> headers, String clientUserAgentValue, String configuredUserAgent,
             Boolean disableSdkUserAgentInsights, String asyncCall, String credentialType, String credentialPath) throws Exception {
+        applyUserAgentWithMetadata(headers, clientUserAgentValue, configuredUserAgent, disableSdkUserAgentInsights,
+                asyncCall, credentialType, credentialPath, null, null);
+    }
+
+    private void applyUserAgentWithMetadata(java.util.Map<String, String> headers, String clientUserAgentValue,
+            String configuredUserAgent, Boolean disableSdkUserAgentInsights, String asyncCall, String credentialType,
+            String credentialPath, String endpointSource, String productVersion) throws Exception {
         if (headers == null) {
             return;
         }
@@ -1735,14 +2188,38 @@ public class Client {
         String fallback = clientUserAgentValue != null && isValidUserAgentText(clientUserAgentValue)
                 ? clientUserAgentValue : configuredUserAgent;
         String effective = caller == null ? fallback : (isValidUserAgentText(caller) ? caller : configuredUserAgent);
-        headers.put("user-agent", assembleUserAgentValue(effective, asyncCall, credentialType, credentialPath));
+        if (endpointSource == null && productVersion == null) {
+            headers.put("user-agent", assembleUserAgentValue(effective, asyncCall, credentialType, credentialPath));
+            return;
+        }
+        headers.put("user-agent", assembleUserAgentValueWithMetadata(effective, asyncCall, credentialType,
+                credentialPath, endpointSource, productVersion));
     }
 
     /**
      * <b>description</b> :
      * <p>Version of this darabonba-openapi package reported as the {@code d} official field.</p>
      */
-    static final String OPENAPI_CORE_VERSION = "0.3.22";
+    static final String OPENAPI_CORE_VERSION = loadCoreVersion(Client.class.getClassLoader());
+
+    static String loadCoreVersion(ClassLoader loader) {
+        try (java.io.InputStream input = loader.getResourceAsStream("com/aliyun/teaopenapi/sdk-ua/core.properties")) {
+            if (input != null) {
+                java.util.Properties properties = new java.util.Properties();
+                properties.load(input);
+                String version = properties.getProperty("sdk.project.version", "").trim();
+                if (version.startsWith("v")) {
+                    version = version.substring(1);
+                }
+                if (version.matches("[0-9][A-Za-z0-9._+-]{0,127}")) {
+                    return version;
+                }
+            }
+        } catch (java.io.IOException | RuntimeException ignored) {
+            // Optional metadata must not prevent a request when a repackaged resource is unreadable.
+        }
+        return "u";
+    }
 
     /**
      * <b>description</b> :
@@ -1950,7 +2427,7 @@ public class Client {
      * Official keys whose values are single enum codes reported as "u" when unknown.
      */
     private static final java.util.Set<String> userAgentEnumFields = new java.util.HashSet<String>(
-            java.util.Arrays.asList("sg", "cs", "cm", "ac"));
+            java.util.Arrays.asList("sg", "cs", "cm", "ac", "ep"));
 
     /**
      * Report whether text can be written into a User-Agent segment: it must not

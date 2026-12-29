@@ -36,11 +36,17 @@ public class ClientTest {
         } catch (NoSuchFieldException ignored) {
             // Older released artifact without the snapshot field.
         }
-        return " " + Client.ACUA_PREFIX + " (" + UserAgentTestAccess.formatUserAgentFields(UserAgentTestAccess.officialUserAgentFields("n", "sts", "static_sts", snapshot)) + ")";
+        java.util.Map<String, String> fields = UserAgentTestAccess.officialUserAgentFields("n", "sts", "static_sts", snapshot);
+        fields.put("ep", "p");
+        fields.put("pv", "n");
+        return " " + Client.ACUA_PHASE2_PREFIX + " (" + UserAgentTestAccess.formatUserAgentFields(fields) + ")";
     }
 
     private static String officialBlock() throws Exception {
-        return " " + Client.ACUA_PREFIX + " (" + UserAgentTestAccess.formatUserAgentFields(UserAgentTestAccess.officialUserAgentFields("n", "anonymous", null)) + ")";
+        java.util.Map<String, String> fields = UserAgentTestAccess.officialUserAgentFields("n", "anonymous", null);
+        fields.put("ep", "p");
+        fields.put("pv", "n");
+        return " " + Client.ACUA_PHASE2_PREFIX + " (" + UserAgentTestAccess.formatUserAgentFields(fields) + ")";
     }
 
     @Test
@@ -1724,7 +1730,7 @@ public class ClientTest {
             Assert.assertTrue(e.getMessage() != null && e.getMessage().contains("stop-suffix"));
         }
         Assert.assertEquals("aliyuncs.com", seen.get("endpointSuffix"));
-        Assert.assertTrue(seenMaps.get(seenMaps.size() - 1) == original);
+        Assert.assertTrue(seenMaps.get(seenMaps.size() - 1) != original);
         original.key.put("endpointSuffix", " \t\r\n");
         try {
             client.execute(paramsFromSuffixTest(), createOpenApiRequest(), runtime);

@@ -34,11 +34,24 @@ public class UserAgentValueTest {
     }
 
     private static String block() throws Exception {
-        return " " + Client.ACUA_PREFIX + " (" + UserAgentTestAccess.formatUserAgentFields(UserAgentTestAccess.officialUserAgentFields("n", "anonymous", null)) + ")";
+        return phase2Block("p", "n");
+    }
+
+    private static String phase2Block(String endpointSource, String productVersion) throws Exception {
+        java.util.Map<String, String> fields = UserAgentTestAccess.officialUserAgentFields("n", "anonymous", null);
+        fields.put("ep", endpointSource);
+        if (productVersion != null) {
+            fields.put("pv", productVersion);
+        }
+        return " " + Client.ACUA_PHASE2_PREFIX + " (" + UserAgentTestAccess.formatUserAgentFields(fields) + ")";
     }
 
     private static String insights(String caller) throws Exception {
         return base() + block() + " acuc/0.1 (" + caller + ")";
+    }
+
+    private static String unmarkedSubclassInsights(String caller) throws Exception {
+        return base() + phase2Block("u", null) + " acuc/0.1 (" + caller + ")";
     }
 
     private Config config(String userAgent) throws Exception {
@@ -75,10 +88,38 @@ public class UserAgentValueTest {
     @Test
     public void officialDReportsRealCoreVersionWithoutLeadingV() throws Exception {
         String wire = sentUserAgent(new Client(config("example")));
-        Assert.assertEquals("0.3.22", Client.OPENAPI_CORE_VERSION);
-        Assert.assertEquals("openapi-core@0.3.22", UserAgentTestAccess.officialUserAgentFields().get("d"));
-        Assert.assertTrue(wire.contains("d=openapi-core@0.3.22"));
+        String version = System.getProperty("expected.core.version");
+        Assert.assertNotNull(version);
+        Assert.assertEquals(version, Client.OPENAPI_CORE_VERSION);
+        Assert.assertEquals("openapi-core@" + version, UserAgentTestAccess.officialUserAgentFields().get("d"));
+        Assert.assertTrue(wire, wire.contains(";d=openapi-core@" + version + ";"));
         Assert.assertFalse(wire.contains("openapi-core@v"));
+    }
+
+    @Test
+    public void optionalCoreMetadataMustBeIsolatedAndSafe() {
+        Assert.assertEquals("1.2.3-SNAPSHOT", versionFrom("sdk.project.version=v1.2.3-SNAPSHOT"));
+        Assert.assertEquals("u", versionFrom(null));
+        Assert.assertEquals("u", versionFrom("sdk.project.version=${project.version}"));
+        Assert.assertEquals("u", versionFrom("sdk.project.version=1.2.3;pv=other"));
+        Assert.assertEquals("u", versionFrom("sdk.project.version=\\uXXXX"));
+        Assert.assertEquals("u", Client.loadCoreVersion(new ClassLoader(null) {
+            @Override
+            public java.io.InputStream getResourceAsStream(String name) {
+                throw new SecurityException("resource access denied");
+            }
+        }));
+    }
+
+    private static String versionFrom(final String content) {
+        return Client.loadCoreVersion(new ClassLoader(null) {
+            @Override
+            public java.io.InputStream getResourceAsStream(String name) {
+                Assert.assertEquals("com/aliyun/teaopenapi/sdk-ua/core.properties", name);
+                return content == null ? null
+                        : new java.io.ByteArrayInputStream(content.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            }
+        });
     }
 
     @Test
@@ -192,6 +233,7 @@ public class UserAgentValueTest {
         Assert.assertEquals("cs=u", UserAgentTestAccess.formatUserAgentFields(fields("cs", "Cloud\tSSO")));
         Assert.assertEquals("cm=u", UserAgentTestAccess.formatUserAgentFields(fields("cm", "1\n")));
         Assert.assertEquals("ac=u", UserAgentTestAccess.formatUserAgentFields(fields("ac", "1\u007f")));
+        Assert.assertEquals("ep=u", UserAgentTestAccess.formatUserAgentFields(fields("ep", "p\t")));
     }
 
     private static java.util.Map<String, String> fields(String key, String value) {
@@ -233,7 +275,7 @@ public class UserAgentValueTest {
                 return "custom-legacy/1";
             }
         };
-        String expected = insights("custom-legacy/1");
+        String expected = unmarkedSubclassInsights("custom-legacy/1");
         Assert.assertEquals(expected, sentUserAgent(client));
         Assert.assertEquals(expected, sentRoaUserAgent(client, false));
         Assert.assertEquals(expected, sentRoaUserAgent(client, true));
